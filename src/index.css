@@ -1,0 +1,118 @@
+/* ============================================================
+   ARCHIVO: index.css
+   ¿QUÉ ES ESTO?
+   Este archivo define los estilos globales de la aplicación.
+   En lugar de escribir CSS puro, usamos Tailwind CSS, que es
+   una librería que nos da "clases utilitarias" listas para usar
+   directamente en el HTML/JSX.
+   ============================================================ */
+
+/* Esta línea importa TODA la librería de Tailwind CSS.
+   Es como hacer "import tailwind" en Python. */
+@import "tailwindcss";
+
+/* @theme: aquí definimos variables globales de diseño.
+   Son como constantes en Python: FONT_SANS = "DM Sans"
+   Tailwind las usa internamente para generar las clases. */
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ============================================================
+   FIX MODO OSCURO - PROBLEMA EN OPERA Y ALGUNOS NAVEGADORES
+   
+   El problema original era que solo el scrollbar cambiaba de
+   color, pero el fondo de la página no. Esto pasa porque
+   algunos navegadores (Opera, Safari) no aplican correctamente
+   el color de fondo cuando se usa Tailwind con la clase "dark".
+   
+   La solución es forzar el fondo directamente en los elementos
+   <html> y <body>, no solo confiar en las clases de Tailwind.
+   ============================================================ */
+@layer base {
+  /* 
+     :root = el elemento <html> de la página.
+     Aquí definimos los COLORES en modo claro (default).
+     Usamos variables CSS (--nombre-variable) para poder
+     cambiarlas fácilmente al activar el modo oscuro.
+  */
+  :root {
+    color-scheme: light;
+    --bg-main: #fafafa;       /* zinc-50: fondo principal claro */
+    --bg-card: #ffffff;       /* blanco para tarjetas */
+    --text-main: #18181b;     /* zinc-900: texto principal */
+    --border-color: #e4e4e7;  /* zinc-200: bordes */
+  }
+
+  /* 
+     :root.dark = cuando el elemento <html> tiene la clase "dark".
+     Aquí SOBREESCRIBIMOS las variables con colores oscuros.
+     Es como un if/else: si tiene la clase "dark", usa estos colores.
+  */
+  :root.dark {
+    color-scheme: dark;
+    --bg-main: #09090b;       /* zinc-950: fondo principal oscuro */
+    --bg-card: #18181b;       /* zinc-900: tarjetas oscuras */
+    --text-main: #f4f4f5;     /* zinc-100: texto claro */
+    --border-color: #27272a;  /* zinc-800: bordes oscuros */
+  }
+
+  /* 
+     Aplicamos los colores al elemento <html> y <body>.
+     Esto es el FIX principal: al poner background-color en el
+     propio elemento html, Opera y todos los navegadores lo
+     aplican correctamente, incluyendo el área del scrollbar.
+     
+     "!important" fuerza que este estilo tenga prioridad
+     sobre cualquier otro que intente sobreescribirlo.
+  */
+  html {
+    background-color: var(--bg-main) !important;
+    color: var(--text-main);
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+
+  body {
+    /* 
+       @apply: esta es magia de Tailwind. En vez de escribir
+       CSS manual, usamos clases de Tailwind dentro del CSS.
+       font-sans = usa la fuente DM Sans que definimos arriba
+       antialiased = hace el texto más suave en pantalla
+    */
+    @apply font-sans antialiased;
+    background-color: var(--bg-main) !important;
+    color: var(--text-main);
+    transition: background-color 0.3s ease, color 0.3s ease;
+    /* min-h-screen garantiza que el body cubra toda la pantalla,
+       evitando que queden franjas sin color en pantallas grandes */
+    min-height: 100vh;
+  }
+}
+
+/* ============================================================
+   CLASE UTILITARIA PERSONALIZADA: .glass
+   
+   Esta clase crea el efecto "glass morphism" (vidrio esmerilado).
+   La usamos en algunos componentes para dar profundidad visual.
+   Es como definir una función en Python que puedes reutilizar.
+   ============================================================ */
+.glass {
+  @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-sm;
+}
+
+/* ============================================================
+   ANIMACIÓN: pulse-soft
+   
+   @keyframes define una animación CSS personalizada.
+   "from" y "to" son el estado inicial y final.
+   Usamos esta animación en el temporizador cuando ya puedes fumar.
+   ============================================================ */
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 2s ease-in-out infinite;
+}

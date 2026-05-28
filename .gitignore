@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+android/oracleJdk-26/
+android/.gradle/
+android/app/build/
+.gradle/
+build/

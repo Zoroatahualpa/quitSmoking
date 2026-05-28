@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    
+    <!-- 
+      Título de la app (aparece en la pestaña del navegador)
+    -->
+    <title>SmokeFree Control</title>
+    
+    <!-- 
+      meta color-scheme: le dice al navegador qué esquemas de color soporta la app.
+      Esto es parte del FIX para Opera y otros navegadores.
+      Sin esto, el navegador puede ignorar nuestro modo oscuro en ciertas áreas
+      como el scrollbar, los inputs, y el área fuera del body.
+    -->
+    <meta name="color-scheme" content="light dark" />
+    
+    <!--
+      theme-color: el color de la barra de dirección en móvil (Chrome/Android).
+      Cambia dinámicamente según el modo claro/oscuro.
+    -->
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    
+    <!--
+      Google Fonts: cargamos las fuentes que usamos en index.css
+      DM Sans: fuente principal de la app
+      JetBrains Mono: para el temporizador (números monoespaciados)
+      
+      preconnect: pre-conecta al servidor de Google Fonts para cargar más rápido
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+    
+    <!--
+      Script inline para evitar el "flash" blanco al cargar en modo oscuro.
+      
+      El problema sin esto: al cargar la página, primero se muestra blanco
+      (porque el browser renderiza antes de que React cargue y active el modo oscuro).
+      
+      La solución: este script se ejecuta ANTES de que se renderice cualquier cosa,
+      y aplica el fondo oscuro inmediatamente si el usuario tiene modo oscuro guardado.
+    -->
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('smokefree_app_state_v2');
+          if (saved) {
+            var data = JSON.parse(saved);
+            if (data.theme === 'dark') {
+              document.documentElement.classList.add('dark');
+              document.documentElement.style.backgroundColor = '#09090b';
+            }
+          }
+        } catch(e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <!--
+      El div #root es donde React monta toda la aplicación.
+      React reemplaza el contenido de este div con los componentes.
+    -->
+    <div id="root"></div>
+    
+    <!--
+      type="module": indica que este es un módulo de JavaScript (ES Modules).
+      Vite procesa este archivo y lo transforma para el navegador.
+    -->
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
