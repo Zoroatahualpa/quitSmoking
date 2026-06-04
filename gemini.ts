@@ -1,22 +1,7 @@
 // src/lib/gemini.ts
-// ============================================================
-// INTEGRACIÓN CON GEMINI API
-//
-// Cómo obtener tu API KEY GRATIS:
-// 1. Ir a https://aistudio.google.com/app/apikey
-// 2. Crear una nueva API key (plan gratuito: 15 req/min)
-// 3. Agregar al .env: VITE_GEMINI_API_KEY=tu_api_key
-//
-// Usamos gemini-1.5-flash porque:
-//   - Es el más rápido del tier gratuito
-//   - 15 RPM gratis, 1 millón de tokens al día
-//   - Suficiente para mensajes motivacionales
-// ============================================================
-
 const GEMINI_API_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 
-/** Contexto que pasamos al modelo sobre el usuario */
 export interface MotivationContext {
   userName: string;
   daysInPlan: number;
@@ -24,21 +9,17 @@ export interface MotivationContext {
   dailyTarget: number;
   totalSavings: number;
   progressPercent: number;
-  /** El momento del día: 'morning' | 'midday' | 'evening' | 'success' | 'struggle' */
   moment: 'morning' | 'midday' | 'evening' | 'success' | 'struggle';
 }
 
-/**
- * Genera un mensaje motivacional personalizado con Gemini.
- * Retorna el texto del mensaje o un fallback si la API falla.
- */
 export async function generateMotivationalMessage(
-  context: MotivationContext
+  context: MotivationContext,
 ): Promise<string> {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+  // Vite expone variables VITE_* a través de import.meta.env
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
 
   if (!apiKey) {
-    console.warn('[Gemini] API key no configurada — usando mensaje de fallback');
+    console.warn('[Gemini] VITE_GEMINI_API_KEY no configurada — usando fallback');
     return getFallbackMessage(context);
   }
 
@@ -46,18 +27,18 @@ export async function generateMotivationalMessage(
 
   try {
     const response = await fetch(`${GEMINI_API_URL}?key=${apiKey}`, {
-      method: 'POST',
+      method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.85,        // Un poco de creatividad, no demasiada
-          maxOutputTokens: 120,     // Mensajes cortos, adecuados para notificaciones
-          topP: 0.9,
+          temperature:      0.85,
+          maxOutputTokens:  120,
+          topP:             0.9,
         },
         safetySettings: [
-          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+          { category: 'HARM_CATEGORY_HARASSMENT',        threshold: 'BLOCK_NONE' },
+          { category: 'HARM_CATEGORY_HATE_SPEECH',       threshold: 'BLOCK_NONE' },
           { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
           { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
         ],
@@ -65,32 +46,25 @@ export async function generateMotivationalMessage(
     });
 
     if (!response.ok) {
-      const err = await response.json();
-      console.error('[Gemini] Error de API:', err);
+      console.error('[Gemini] Error HTTP:', response.status);
       return getFallbackMessage(context);
     }
 
     const data = await response.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
-    // Limpiar el texto de posibles asteriscos o markdown del modelo
-    return text.trim().replace(/[*_`#]/g, '');
+    const text: string = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+    return text.trim().replace(/[*_`#]/g, '') || getFallbackMessage(context);
   } catch (error) {
     console.error('[Gemini] Error de red:', error);
     return getFallbackMessage(context);
   }
 }
 
-/**
- * Construye el prompt según el contexto del usuario.
- * Un buen prompt = respuesta más útil y personalizada.
- */
 function buildPrompt(ctx: MotivationContext): string {
   const momentDescriptions: Record<MotivationContext['moment'], string> = {
-    morning: 'acaba de empezar el día y está a punto de registrar su primer cigarrillo',
-    midday: 'está en la mitad del día controlando su consumo',
-    evening: 'casi termina el día y ha mantenido su meta',
-    success: 'acaba de esperar el tiempo completo antes de fumar (lo hizo con disciplina)',
+    morning:  'acaba de empezar el día y está a punto de registrar su primer cigarrillo',
+    midday:   'está en la mitad del día controlando su consumo',
+    evening:  'casi termina el día y ha mantenido su meta',
+    success:  'acaba de esperar el tiempo completo antes de fumar (lo hizo con disciplina)',
     struggle: 'fumó antes de tiempo y necesita ánimo para no rendirse',
   };
 
@@ -124,13 +98,9 @@ REGLAS DEL MENSAJE:
 Responde SOLO con el mensaje, sin comillas, sin explicaciones adicionales.`;
 }
 
-/**
- * Mensajes de fallback cuando la API no está disponible.
- * Están personalizados por momento para no parecer genéricos.
- */
 function getFallbackMessage(ctx: MotivationContext): string {
   const { userName, moment, daysInPlan, totalSavings } = ctx;
-  
+
   const messages: Record<MotivationContext['moment'], string[]> = {
     morning: [
       `Buen día, ${userName}. Llevas ${daysInPlan} días construyendo un cambio real. Empieza con un vaso de agua antes de pensar en el primer cigarrillo.`,
@@ -158,17 +128,12 @@ function getFallbackMessage(ctx: MotivationContext): string {
   return options[Math.floor(Math.random() * options.length)];
 }
 
-/**
- * Determina el "momento" según la hora del día y el estado del usuario.
- * Llamar antes de generateMotivationalMessage para elegir el contexto correcto.
- */
 export function determineMoment(
   isEarlySmoke: boolean,
-  isSuccess: boolean
+  isSuccess: boolean,
 ): MotivationContext['moment'] {
   if (isEarlySmoke) return 'struggle';
-  if (isSuccess) return 'success';
-  
+  if (isSuccess)    return 'success';
   const hour = new Date().getHours();
   if (hour < 11) return 'morning';
   if (hour < 17) return 'midday';

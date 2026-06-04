@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "651771337158",
+    "project_id": "quitsmoking-dev-f4820",
+    "storage_bucket": "quitsmoking-dev-f4820.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:651771337158:android:1fc66b03c20ce93b07fac7",
+        "android_client_info": {
+          "package_name": "com.smokefree.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGM89r-XD6mGV64Xoko10j8AUqb6_6vKE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
