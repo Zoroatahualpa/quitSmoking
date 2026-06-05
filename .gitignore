@@ -1,14 +1,41 @@
+# Dependencias
 node_modules/
+
+# Build outputs
 build/
 dist/
 coverage/
+
+# Sistema operativo
 .DS_Store
 *.log
+
+# ── Variables de entorno (NUNCA subir) ──────────────────────
 .env*
+.env.local
+.env.production
+
+# Sí subir el ejemplo plantilla:
 !.env.example
+
+# ── Android build artifacts ──────────────────────────────────
 
 android/oracleJdk-26/
 android/.gradle/
 android/app/build/
 .gradle/
+
+# ── Firebase / Google (NUNCA subir los reales) ──────────────
+# Descarga el tuyo desde Firebase Console y colócalo localmente.
+# No lo subas: contiene API keys asociadas a tu cuenta de facturación.
+
+android/app/google-services.json
+
+
+# Capacitor (generado automáticamente, no editar a mano)
+android/app/src/main/assets/public
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+
 build/
