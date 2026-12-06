@@ -1,41 +1,47 @@
 # Dependencias
 node_modules/
 
-# Build outputs
-build/
+# Resultado de compilar
 dist/
+build/
 coverage/
 
 # Sistema operativo
 .DS_Store
+Thumbs.db
 *.log
 
 # ── Variables de entorno (NUNCA subir) ──────────────────────
-.env*
-.env.local
-.env.production
-
-# Sí subir el ejemplo plantilla:
+.env
+.env.*
 !.env.example
 
-# ── Android build artifacts ──────────────────────────────────
+# ── Firebase ────────────────────────────────────────────────
+# Esta app usa el SDK web: NO necesita google-services.json.
+# Si algún día lo agregas (notificaciones push, por ejemplo), que no se suba.
+google-services.json
+.firebase/
+firebase-debug.log
 
-android/oracleJdk-26/
+# ── Android ─────────────────────────────────────────────────
 android/.gradle/
+android/.idea/
 android/app/build/
-.gradle/
+android/build/
+android/local.properties
+android/captures/
+android/*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
 
-# ── Firebase / Google (NUNCA subir los reales) ──────────────
-# Descarga el tuyo desde Firebase Console y colócalo localmente.
-# No lo subas: contiene API keys asociadas a tu cuenta de facturación.
-
-android/app/google-services.json
-
-
-# Capacitor (generado automáticamente, no editar a mano)
+# Capacitor (se genera con "cap sync", no se edita a mano)
 android/app/src/main/assets/public
 android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
 android/app/src/main/res/xml/config.xml
 
-build/
+# Carpetas locales
+.gradle/
+android/oraclejdk-26/

@@ -47,15 +47,12 @@
     <script>
       (function() {
         try {
-          var saved = localStorage.getItem('smokefree_app_state_v2');
-          if (saved) {
-            var data = JSON.parse(saved);
-            if (data.theme === 'dark') {
-              document.documentElement.classList.add('dark');
-              document.documentElement.style.backgroundColor = '#09090b';
-            }
+          // Misma clave que usa src/hooks/useTheme.ts
+          if (localStorage.getItem("sf_theme") === "dark") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.style.backgroundColor = "#09090b";
           }
-        } catch(e) {}
+        } catch (e) {}
       })();
     </script>
   </head>

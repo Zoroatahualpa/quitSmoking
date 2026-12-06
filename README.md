@@ -1,282 +1,227 @@
-# SmokeFree — APK Android para dejar de fumar
+# SmokeFree
 
-> Aplicación móvil Android que ayuda a los usuarios a dejar el tabaquismo mediante reducción gradual controlada, registro en la nube y mensajes motivacionales generados por inteligencia artificial.
+App para dejar de fumar de forma gradual, hecha con React + Vite + Tailwind y empaquetada
+como app Android con Capacitor.
 
----
+- **Plan gradual:** la meta diaria baja en línea recta hasta 0 en el plazo que elijas (1, 3, 6 o 12 meses).
+- **Temporizador:** cuenta atrás hasta el siguiente cigarrillo permitido y aviso del sistema cuando termina (también con la app cerrada).
+- **Ahorro:** se calcula según cuánto aguantas comparado con tu ritmo de antes.
+- **Cuenta en la nube:** Firebase Auth + Firestore, con caché en el teléfono (funciona sin internet y sincroniza después).
+- **Coach IA (opcional):** un mensaje corto con Gemini después de cada registro. Sin clave usa mensajes locales.
 
-## ¿Qué hace esta app?
-
-SmokeFree reemplaza la fuerza de voluntad aislada con un sistema estructurado:
-
-1. **Registro diario de cigarrillos** — El usuario indica cuándo fuma. La app calcula intervalos de espera progresivamente más largos.
-2. **Plan de reducción gradual** — La meta diaria baja linealmente desde el consumo actual hasta cero en el plazo elegido (1, 3, 6 o 12 meses).
-3. **Ahorro económico en tiempo real** — Calcula exactamente cuánto dinero se ahorra por cada cigarrillo que se espera.
-4. **Motivación con IA** — Después de cada registro, Gemini genera un mensaje personalizado según el contexto del usuario (éxito, desliz, momento del día).
-5. **Autenticación y persistencia en nube** — El progreso se guarda en Firebase y está disponible en cualquier dispositivo.
-
----
-
-## Funciones principales
-
-| Función | Descripción |
-|---------|-------------|
-| ⏱ Temporizador inteligente | Cuenta regresiva hasta el próximo cigarrillo permitido |
-| 📉 Plan adaptativo | Meta diaria que baja automáticamente cada día |
-| 💰 Contador de ahorro | Dinero ahorrado hoy y proyección mensual/anual |
-| 🤖 Coach IA (Gemini) | Mensajes motivacionales únicos generados en contexto |
-| 🔐 Auth segura | Email + contraseña con Firebase Authentication |
-| ☁️ Sincronización | Datos guardados en Firestore, disponibles en todos los dispositivos |
-| 🌙 Modo oscuro | Tema oscuro/claro con persistencia local |
-| 📱 APK nativa | Compilada con Capacitor — app nativa Android real |
-
----
-
-## Arquitectura
+## Estructura
 
 ```
-SmokeFree/
-├── src/
-│   ├── App.tsx                    # Componente raíz — decide Auth vs App
-│   ├── types.ts                   # Interfaces TypeScript compartidas
-│   ├── index.css                  # Estilos globales + Tailwind
-│   ├── main.tsx                   # Entry point de React
-│   │
-│   ├── hooks/
-│   │   └── useSmokeFree.ts        # Lógica central: estado + Firebase + Gemini
-│   │
-│   ├── screens/
-│   │   └── AuthScreen.tsx         # Login + Registro con Firebase Auth
-│   │
-│   └── lib/
-│       ├── firebase.ts            # Inicialización + helpers de Auth y Firestore
-│       └── gemini.ts              # Integración con Gemini API (mensajes IA)
-│
-├── android/                       # Proyecto Android (generado por Capacitor)
-│   └── app/src/main/...           # Aquí abre Android Studio
-│
-├── capacitor.config.ts            # Configuración de Capacitor
-├── firestore.rules                # Reglas de seguridad de Firestore
-├── vite.config.ts                 # Configuración de Vite
-└── .env.example                   # Variables de entorno requeridas
+index.html · package.json · capacitor.config.ts · vite.config.ts · tsconfig.json
+firestore.rules · firebase.json · .env.example
+android/                      proyecto Android (Capacitor)
+src/
+├── main.tsx · App.tsx · index.css · types.ts
+├── screens/   AuthScreen.tsx · Onboarding.tsx
+├── hooks/     useSmokeFree.ts (estado central) · useNow · useOnline · useTheme
+└── lib/
+    ├── plan.ts            lógica del plan: fechas locales, meta, intervalos, ahorro
+    ├── firebase.ts        Auth y Firestore
+    ├── gemini.ts          Coach IA (el modelo se cambia desde .env)
+    ├── notifications.ts   aviso de fin de espera
+    └── parsers.ts         valida lo que llega de Firestore
 ```
 
-### Stack tecnológico
+## Requisitos
 
-| Capa | Tecnología | Por qué |
-|------|-----------|---------|
-| UI | React 18 + TypeScript | Tipado fuerte, componentes reutilizables |
-| Estilos | Tailwind CSS v4 | Utilidades rápidas, dark mode automático |
-| Animaciones | Framer Motion | Transiciones suaves entre pantallas |
-| Móvil | Capacitor 6 | Web → APK nativa con acceso a APIs de Android |
-| Auth | Firebase Authentication | Gratis, seguro, sin backend propio |
-| Base de datos | Cloud Firestore | NoSQL en tiempo real, plan Spark gratis |
-| IA | Gemini 1.5 Flash | 15 req/min gratis, mensajes contextuales |
-| Build | Vite 5 | Builds rápidos para web y móvil |
+- **Node.js 20.19 o superior** (o 22.12+). `node -v` para comprobarlo.
+- Para el APK: **Android Studio** (incluye el SDK) y **JDK 17**.
+  Esta versión de Gradle (8.2.1) no funciona con Java 21: en Android Studio ve a
+  *Settings ▸ Build, Execution, Deployment ▸ Build Tools ▸ Gradle ▸ Gradle JDK* y elige JDK 17.
 
----
-
-## Requisitos previos
-
-- **Node.js** 20 o superior
-- **Android Studio** Hedgehog (2023.1.1) o superior
-- **Java JDK** 17
-- **Android SDK** API 24+ (Android 7.0+)
-- Cuenta de **Firebase** (gratuita en plan Spark)
-- API Key de **Google AI Studio** (gratuita)
-
----
-
-## Instalación y configuración
-
-### 1. Clonar e instalar dependencias
+## 1. Instalar y probar en el navegador
 
 ```bash
-git clone https://github.com/tu-usuario/smokefree.git
-cd smokefree
-npm install
+npm ci
+npm test          # pruebas de la lógica del plan y de Gemini
+npm run dev       # http://localhost:3000
 ```
 
-### 2. Configurar Firebase
+En el navegador funciona todo menos los avisos del sistema. Antes de iniciar sesión necesitas el paso 2.
 
-1. Ir a [https://console.firebase.google.com](https://console.firebase.google.com)
-2. Crear un proyecto (plan Spark — **gratis**)
-3. En **Authentication** → Métodos de inicio de sesión → habilitar **Correo/Contraseña**
-4. En **Firestore Database** → Crear base de datos → modo producción
-5. Ir a Configuración del proyecto → Tus apps → agregar app **Web**
-6. Copiar el objeto `firebaseConfig`
+## 2. Conectar Firebase
 
-### 3. Configurar Gemini API
+La app usa el **SDK web** de Firebase dentro de la app: no necesita `google-services.json` ni
+nada nativo de Firebase. Toda la configuración sale del archivo `.env`.
 
-1. Ir a [https://aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
-2. Crear una nueva API key (gratis — 15 req/min, 1M tokens/día)
+1. Entra a <https://console.firebase.google.com> y abre tu proyecto (o crea uno).
+2. **Configuración del proyecto** (⚙) ▸ **General** ▸ **Tus apps** ▸ icono web **`</>`** ▸ ponle un nombre ▸ **Registrar app**.
+   Copia los valores de `firebaseConfig`. (Tiene que ser una app **Web**, no la de Android.)
+3. **Compilación ▸ Authentication** ▸ **Comenzar** ▸ pestaña **Método de acceso** ▸ activa **Correo electrónico/contraseña**.
+4. **Compilación ▸ Firestore Database** ▸ **Crear base de datos** (modo producción, la región más cercana).
+5. En Firestore ▸ pestaña **Reglas**: pega el contenido de `firestore.rules` y pulsa **Publicar**.
+   (Alternativa con la CLI: `npm i -g firebase-tools`, `firebase login`, `firebase use <tu-proyecto>`, `firebase deploy --only firestore:rules`.)
+6. Crea tu `.env` y rellénalo:
 
-### 4. Crear el archivo `.env`
+   ```powershell
+   Copy-Item .env.example .env      # Windows (PowerShell)
+   ```
+   ```bash
+   cp .env.example .env             # Mac / Linux
+   ```
+
+   | Variable | De dónde sale |
+   |---|---|
+   | `VITE_FIREBASE_API_KEY` | `apiKey` |
+   | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
+   | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
+   | `VITE_FIREBASE_APP_ID` | `appId` |
+
+7. Reinicia `npm run dev`, crea una cuenta y completa el onboarding.
+   Deberías ver en Firestore la colección `users` con tu documento.
+
+> Vite copia los valores del `.env` **dentro de la app al compilar**. Si los cambias, vuelve a ejecutar `npm run cap:sync`.
+
+## 3. Coach IA con Gemini (opcional) y cómo cambiar de modelo
+
+1. Crea una clave en <https://aistudio.google.com/app/apikey> y pégala en `VITE_GEMINI_API_KEY`.
+2. El modelo se define en `VITE_GEMINI_MODEL`. Si lo dejas vacío usa `gemini-3.5-flash-lite`.
+
+**Para cambiar de modelo:**
+
+1. Mira qué modelos puede usar tu clave (los nombres cambian con el tiempo; los modelos viejos se apagan).
+   Lista oficial: <https://ai.google.dev/gemini-api/docs/models> · Retiros: <https://ai.google.dev/gemini-api/docs/deprecations>
+
+   ```powershell
+   $k = "TU_CLAVE"
+   (Invoke-RestMethod "https://generativelanguage.googleapis.com/v1beta/models?key=$k").models | Select-Object name, supportedGenerationMethods
+   ```
+   ```bash
+   curl "https://generativelanguage.googleapis.com/v1beta/models?key=TU_CLAVE"
+   ```
+
+   Sirve cualquier modelo que incluya `generateContent`. El nombre va **sin** el prefijo `models/`.
+
+2. Pruébalo antes de compilar:
+
+   ```powershell
+   Invoke-RestMethod -Method Post -ContentType "application/json" `
+     -Uri "https://generativelanguage.googleapis.com/v1beta/models/NOMBRE_DEL_MODELO:generateContent" `
+     -Headers @{ "x-goog-api-key" = $k } `
+     -Body '{"contents":[{"parts":[{"text":"Di hola en una frase"}]}]}' | ConvertTo-Json -Depth 8
+   ```
+
+3. Escribe el nombre en `.env` (`VITE_GEMINI_MODEL=nombre-del-modelo`), ejecuta `npm run cap:sync` y vuelve a instalar el APK.
+4. Comprueba que funciona: si ves siempre frases parecidas, es el mensaje local. Conecta el teléfono y abre `chrome://inspect` (ver más abajo):
+   la consola dice por qué falló (modelo inexistente, clave inválida, límite de uso…).
+
+**Qué hace el código por ti:** manda la clave en un encabezado (no en la URL), sustituye tu nombre al final (a Google solo llega el marcador `{{nombre}}`),
+usa un tope de 1024 tokens (el razonamiento de los modelos nuevos también cuenta) y, si un modelo no acepta el ajuste de razonamiento, reintenta sin él.
+
+**Para usar otro proveedor** (no Gemini): solo se toca `src/lib/gemini.ts`. Reemplaza la función `callGemini` y respeta el contrato de
+`generateMotivationalMessage`: devuelve siempre un texto y nunca lanza errores (si algo falla, devuelve `getFallbackMessage`).
+
+**Privacidad y seguridad:** la clave de Gemini queda dentro del APK y se puede extraer. Para pruebas propias está bien: usa una clave exclusiva con
+cuota baja. Antes de repartir la app a otras personas conviene mover esa llamada a un servidor (por ejemplo una Cloud Function).
+En el nivel gratuito de la API, Google puede usar el contenido enviado para mejorar sus productos (revisa los términos vigentes).
+
+## 4. Generar el APK y probarlo en tu teléfono
+
+**Una sola vez en el teléfono:** *Ajustes ▸ Acerca del teléfono* ▸ toca 7 veces *Número de compilación* ▸ *Opciones de desarrollador* ▸ activa *Depuración por USB*.
+
+### Opción A: Android Studio (la más fácil)
 
 ```bash
-cp .env.example .env
+npm run cap:sync        # compila la web y la copia al proyecto Android
+npm run cap:open        # abre Android Studio
 ```
+En Android Studio espera a que termine *Gradle Sync* y usa **Build ▸ Build Bundle(s) / APK(s) ▸ Build APK(s)**.
+El archivo queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-Completar con tus valores:
-
-```env
-VITE_FIREBASE_API_KEY=tu_api_key_de_firebase
-VITE_FIREBASE_AUTH_DOMAIN=tu-proyecto.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=tu-proyecto
-VITE_FIREBASE_STORAGE_BUCKET=tu-proyecto.firebasestorage.app
-VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
-VITE_FIREBASE_APP_ID=1:123:web:abc
-
-VITE_GEMINI_API_KEY=tu_api_key_de_gemini
-```
-
-### 5. Aplicar reglas de Firestore
-
-En la consola de Firebase, ir a **Firestore → Reglas** y pegar el contenido de `firestore.rules`.
-
----
-
-## Compilar la APK con Android Studio
-
-### Paso 1: Build web
+### Opción B: directo al teléfono con cable
 
 ```bash
-npm run build
+npm run cap:run         # compila, instala y abre la app en el dispositivo que elijas
 ```
 
-Esto genera la carpeta `dist/` con la app web compilada.
+### Opción C: terminal sin abrir Android Studio
 
-### Paso 2: Sincronizar con Capacitor
-
-```bash
-# Primera vez — agregar la plataforma Android
-npm run cap:add
-
-# Cada vez que cambies código — sincronizar
+```powershell
 npm run cap:sync
+cd android
+.\gradlew.bat assembleDebug      # Mac / Linux: ./gradlew assembleDebug
 ```
+(Necesita que el SDK esté instalado y un archivo `android/local.properties` con `sdk.dir=...`; Android Studio lo crea al abrir el proyecto una vez.)
 
-Esto copia `dist/` al proyecto Android y actualiza los plugins nativos.
+### Instalar el APK
 
-### Paso 3: Abrir en Android Studio
+- **Con cable:** `adb install -r android\app\build\outputs\apk\debug\app-debug.apk`
+  (`adb` está en `%LOCALAPPDATA%\Android\Sdk\platform-tools`).
+- **Sin cable:** pasa el archivo al teléfono (USB, Drive, Telegram…), ábrelo y acepta *Instalar apps de origen desconocido* para esa app.
+  Play Protect puede avisar que la app no está verificada: elige *Instalar de todos modos*.
 
-```bash
-npm run cap:open
-```
+### Ver errores de la app en el teléfono
 
-Android Studio se abre automáticamente con el proyecto `android/`.
+Con el teléfono conectado por USB, abre `chrome://inspect/#devices` en Chrome del PC y pulsa **inspect** bajo SmokeFree.
+(Eso lo permite `webContentsDebuggingEnabled: true` en `capacitor.config.ts`; ponlo en `false` antes de repartir la app.)
 
-### Paso 4: Generar APK en Android Studio
+## 5. Lista de pruebas (QA) en el teléfono
 
-1. Menú **Build → Build Bundle(s) / APK(s) → Build APK(s)**
-2. Esperar la compilación (primera vez ~5 minutos)
-3. Click en **"locate"** cuando aparezca la notificación
-4. La APK está en: `android/app/build/outputs/apk/debug/app-debug.apk`
+Para que el temporizador sea rápido en las pruebas, crea el plan con **Despertar una hora antes de ahora y Dormir dentro de 2 horas**:
+con 20 cigarrillos/día la espera entre cigarrillos queda en unos 6 minutos.
 
-### Paso 5: Instalar en el dispositivo
+- [ ] Registrarse, cerrar la app por completo y volver a abrirla: sigues dentro de tu cuenta.
+- [ ] Onboarding: nombre vacío, 0 cigarrillos, precio 0 y horarios imposibles muestran un aviso claro.
+- [ ] *Desperté* pide permiso de notificaciones (Android 13 o superior) y empieza a contar.
+- [ ] *Primer cigarrillo* inicia la cuenta atrás; aparece el mensaje del Coach.
+- [ ] Con la app **cerrada**, llega el aviso cuando termina la espera (puede tardar unos minutos con ahorro de batería).
+- [ ] *No pude esperar* queda como "Adelantado" y la siguiente espera es más larga.
+- [ ] Al llegar a la meta del día, el botón cambia a "Fumé (fuera de la meta)".
+- [ ] *Deshacer último* borra el registro y devuelve el ahorro.
+- [ ] Modo avión: registra un cigarrillo, aparece "Sin conexión"; al volver internet se sincroniza (míralo en la consola de Firestore).
+- [ ] Cerrar y abrir la app con la cuenta de siempre: la cuenta atrás sigue donde debe (no se reinicia).
+- [ ] Modo oscuro se conserva al reabrir.
+- [ ] Cambio de día: tras la madrugada (a la mitad de tu horario de sueño) el contador vuelve a 0 y pide *Desperté*.
+- [ ] Con clave de Gemini: mensajes distintos cada vez; sin clave: mensajes locales.
 
-**Via Android Studio:**
-Conectar el teléfono por USB con depuración USB activada → click en ▶️
+Para repetir pruebas desde cero crea otra cuenta (por ejemplo `tucorreo+2@gmail.com`) o borra tu documento en Firestore ▸ `users`.
 
-**Via ADB:**
-```bash
-adb install android/app/build/outputs/apk/debug/app-debug.apk
-```
+## Cómo funciona el plan
 
-**Manualmente:**
-Copiar el `.apk` al teléfono y abrirlo (requiere habilitar "fuentes desconocidas")
+- **Día del plan:** usa la hora local del teléfono. El día cambia a la mitad de tu horario de sueño
+  (con 23:00–07:00, a las 03:00), no a medianoche; así no se reinicia si te acuestas tarde.
+- **Meta de hoy:** baja en línea recta desde tu consumo habitual hasta 0 al cumplirse el plazo (se redondea hacia arriba).
+- **Espera entre cigarrillos:** minutos que faltan para dormir ÷ (cigarrillos que te quedan + 1).
+  Si vas a tiempo equivale a repartir el día en partes iguales; si te adelantas o empiezas tarde, se reajusta sola.
+- **Ahorro por cigarrillo:** cuántos cigarrillos habrías fumado con tu ritmo de antes durante lo que aguantaste, menos el que fumaste, por el precio de un cigarrillo.
+- **Nada se guarda "a mano":** la cuenta atrás se reconstruye siempre desde los registros del día, por eso sobrevive a cerrar la app o cambiar de teléfono.
 
----
-
-## Scripts disponibles
-
-```bash
-npm run dev          # Servidor de desarrollo local (localhost:3000)
-npm run build        # Build de producción (genera dist/)
-npm run cap:add      # Agregar plataforma Android (solo primera vez)
-npm run cap:sync     # Sincronizar web build → proyecto Android
-npm run cap:open     # Abrir Android Studio
-npm run cap:run      # Compilar y ejecutar en dispositivo/emulador conectado
-npm run lint         # Verificar tipos TypeScript
-```
-
----
-
-## Estructura de datos en Firestore
+### Datos en Firestore
 
 ```
-/users/{uid}
-  ├── name: string
-  ├── cigarettesPerDay: number
-  ├── packPrice: number
-  ├── cigarettesPerPack: number
-  ├── sleepTime: string ("HH:MM")
-  ├── wakeTime: string ("HH:MM")
-  ├── monthsToQuit: number
-  ├── planStartDate: string ("YYYY-MM-DD")
-  └── createdAt: Timestamp
-
-/users/{uid}/logs/{logId}
-  ├── timestamp: Timestamp
-  ├── status: "controlled" | "early" | "first"
-  ├── savings: number
-  └── date: string ("YYYY-MM-DD")
+users/{uid}                  nombre, cigarettesPerDay, packPrice, cigarettesPerPack, sleepTime, wakeTime,
+                             monthsToQuit, planStartDate, totalSavings, wakeUp {dayKey, at}
+users/{uid}/logs/{id}        timestamp, dayKey, status (first | controlled | early | over), savings
 ```
+Solo el dueño de la cuenta puede leer y escribir su información (`firestore.rules`).
+No hace falta crear índices en Firestore.
 
----
+## Problemas comunes
 
-## Cómo funciona la IA motivacional
-
-Cada vez que el usuario registra un cigarrillo, la app:
-
-1. Determina el **contexto** (éxito, desliz, mañana, tarde, noche)
-2. Calcula estadísticas actuales (días en el plan, ahorro total, progreso %)
-3. Construye un prompt específico para Gemini con instrucciones detalladas
-4. Recibe un mensaje único y personalizado (máx. 80 palabras)
-5. Muestra el mensaje en la interfaz con una animación suave
-
-Si la API no está disponible (sin internet, límite alcanzado), la app usa mensajes de fallback contextualizados.
-
----
-
-## Costos
-
-| Servicio | Plan | Costo |
-|---------|------|-------|
-| Firebase Authentication | Spark (gratuito) | $0 — hasta 50,000 usuarios/mes |
-| Cloud Firestore | Spark (gratuito) | $0 — 1 GB almacenamiento, 50K lecturas/día |
-| Gemini 1.5 Flash | API gratuita | $0 — 15 req/min, 1M tokens/día |
-| **Total** | | **$0** |
-
----
+| Síntoma | Qué hacer |
+|---|---|
+| Pantalla "Falta configurar Firebase" | Crea el `.env` (paso 2) y vuelve a ejecutar `npm run cap:sync`. |
+| "Firestore no permite leer tus datos" | Publica las reglas de `firestore.rules` (paso 2.5). |
+| Login: "no está activado en Firebase" | Activa Correo/contraseña en Authentication ▸ Método de acceso. |
+| Gradle: *Unsupported class file / Java version* | Selecciona JDK 17 como Gradle JDK (ver Requisitos). |
+| Gradle: *SDK location not found* | Abre `android/` una vez en Android Studio, o crea `android/local.properties` con `sdk.dir=C:\\Users\\TU_USUARIO\\AppData\\Local\\Android\\Sdk`. |
+| Estilos rotos en el teléfono | Actualiza *Android System WebView* y *Chrome* desde Play Store (Tailwind 4 necesita un WebView reciente). |
+| No llegan avisos | Permite las notificaciones de SmokeFree y quita la restricción de batería de la app; Android puede retrasar el aviso unos minutos. |
+| Cambié el `.env` y la app sigue igual | Ejecuta `npm run cap:sync` y reinstala el APK. |
+| Los mensajes del Coach siempre se parecen | Es el mensaje local: revisa la clave y el modelo en `chrome://inspect` (sección 3). |
 
 ## Seguridad
 
-- Las reglas de Firestore garantizan que cada usuario solo puede leer/escribir sus propios datos
-- Las API keys de Firebase son públicas por diseño (están protegidas por las reglas de seguridad)
-- La API key de Gemini **nunca** debe exponerse en producción — usar un proxy backend en ese caso
-- Todas las contraseñas las maneja Firebase (nunca se guardan en la app)
+- No subas `.env` (ya está en `.gitignore`). Los valores `VITE_*` terminan dentro del APK, así que cualquiera con el APK puede leerlos.
+  En Firebase eso es lo esperado (la protección real son las reglas), pero conviene restringir la API key en Google Cloud Console ▸ APIs y servicios ▸ Credenciales.
+- Las versiones anteriores del repositorio incluían archivos `google-services.json` con claves de Firebase. Siguen en el historial de git: restringe esas claves o regenéralas.
 
----
+## Pendiente para una versión final
 
-## Solución de problemas frecuentes
-
-**`npx cap add android` falla con error de Gradle**
-→ Asegúrate de tener Android Studio instalado con SDK 34 y Java JDK 17
-
-**La app en Android muestra pantalla en blanco**
-→ Ejecutar `npm run build && npm run cap:sync` antes de abrir Android Studio
-
-**Error "Firebase: No Firebase App '[DEFAULT]'"**
-→ Verificar que el archivo `.env` existe y tiene todas las variables completas
-
-**Gemini no genera mensajes**
-→ Verificar que `VITE_GEMINI_API_KEY` en `.env` es válida y no excedió el límite gratuito
-
-**Android Studio no encuentra el dispositivo**
-→ Activar depuración USB en el teléfono: Ajustes → Acerca del teléfono → tocar "Número de compilación" 7 veces
-
----
-
-## Licencia
-
-MIT — libre para uso personal y comercial.
+Icono y pantalla de inicio propios · firma de *release* y APK/AAB de producción · mover la llamada a Gemini a un servidor ·
+pantalla para editar el plan · recuperar contraseña · subir `targetSdkVersion` (Google Play lo exige) y actualizar Capacitor.
