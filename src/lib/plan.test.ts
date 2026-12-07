@@ -37,16 +37,24 @@ describe('parseHHMM', () => {
 });
 
 describe('scheduleOf', () => {
-  it('23:00 → 07:00: 16 h despierto y el día cambia a las 03:00', () => {
+  it('23:00 → 07:00: 16 h despierto y el día cambia a medianoche', () => {
     const s = scheduleOf(user);
     expect(s.activeMin).toBe(960);
     expect(s.sleepWindowMin).toBe(480);
-    expect(s.rolloverMin).toBe(180);
+    expect(s.rolloverMin).toBe(0);
   });
-  it('noctámbulo 02:00 → 10:00: el día cambia a las 06:00', () => {
+  it('si duermes antes de medianoche o justo a medianoche, el día cambia a medianoche', () => {
+    expect(scheduleOf({ sleepTime: '20:00', wakeTime: '04:00' }).rolloverMin).toBe(0);
+    expect(scheduleOf({ sleepTime: '00:00', wakeTime: '08:00' }).rolloverMin).toBe(0);
+  });
+  it('noctámbulo 02:00 → 10:00: a medianoche sigue despierto, el día cambia a mitad del sueño (06:00)', () => {
     const s = scheduleOf({ sleepTime: '02:00', wakeTime: '10:00' });
     expect(s.activeMin).toBe(960);
     expect(s.rolloverMin).toBe(360);
+    expect(scheduleOf({ sleepTime: '00:30', wakeTime: '08:30' }).rolloverMin).toBe(270);
+  });
+  it('turno de noche 09:00 → 17:00: cambia a mitad del sueño (13:00)', () => {
+    expect(scheduleOf({ sleepTime: '09:00', wakeTime: '17:00' }).rolloverMin).toBe(780);
   });
   it('horarios iguales se corrigen a 8 h de sueño', () => {
     const s = scheduleOf({ sleepTime: '07:00', wakeTime: '07:00' });
@@ -72,7 +80,20 @@ describe('scheduleError', () => {
   });
 });
 
-describe('dayKeyAt (fecha LOCAL, no UTC)', () => {
+describe('dayKeyAt con el horario normal (cambia a medianoche)', () => {
+  const rollover = scheduleOf(user).rolloverMin;
+  it('a las 00:50 ya es otro día: la cuenta de cigarrillos empieza de cero', () => {
+    expect(dayKeyAt(at(2026, 12, 5, 23, 59), rollover)).toBe('2026-12-05');
+    expect(dayKeyAt(at(2026, 12, 6, 0, 0), rollover)).toBe('2026-12-06');
+    expect(dayKeyAt(at(2026, 12, 6, 0, 50), rollover)).toBe('2026-12-06');
+  });
+  it('la tarde y la noche no cambian de día (el bug de UTC lo cambiaba a las 19-21 h)', () => {
+    expect(dayKeyAt(at(2026, 12, 5, 19, 30), rollover)).toBe('2026-12-05');
+    expect(dayKeyAt(at(2026, 12, 5, 21, 30), rollover)).toBe('2026-12-05');
+  });
+});
+
+describe('dayKeyAt con corte a las 03:00 (quien se duerme pasada la medianoche)', () => {
   const rollover = 180; // 03:00
   it('la noche NO cambia de día (el bug de UTC lo cambiaba a las 19-21 h)', () => {
     expect(dayKeyAt(at(2026, 12, 5, 19, 30), rollover)).toBe('2026-12-05');

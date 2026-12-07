@@ -42,9 +42,10 @@ export interface Schedule {
   /** Minutos despierto (de "Despertar" a "Dormir"). */
   activeMin: number;
   /**
-   * Hora (en minutos desde medianoche) en que cambia el día del plan:
-   * la mitad del sueño. Así quien se acuesta pasada la medianoche no ve
-   * que su día se reinicia mientras sigue despierto.
+   * Hora (en minutos desde medianoche) en que cambia el día del plan.
+   * Normalmente es la medianoche (0). Si te duermes DESPUÉS de medianoche
+   * (p. ej. 02:00–10:00), a esa hora sigues despierto, así que el día
+   * cambia a la mitad de tu sueño y tu día no se parte en dos.
    */
   rolloverMin: number;
 }
@@ -63,8 +64,16 @@ export function scheduleOf(u: Pick<UserData, 'wakeTime' | 'sleepTime'>): Schedul
     sleepMin: sleep,
     sleepWindowMin,
     activeMin: DAY_MIN - sleepWindowMin,
-    rolloverMin: (sleep + Math.floor(sleepWindowMin / 2)) % DAY_MIN,
+    rolloverMin: rolloverFor(sleep, sleepWindowMin),
   };
+}
+
+/** Medianoche si cae dentro de tu sueño; si no, la mitad de tu sueño. */
+function rolloverFor(sleepMin: number, sleepWindowMin: number): number {
+  const minutesFromSleepToMidnight = (DAY_MIN - sleepMin) % DAY_MIN;
+  return minutesFromSleepToMidnight < sleepWindowMin
+    ? 0
+    : (sleepMin + Math.floor(sleepWindowMin / 2)) % DAY_MIN;
 }
 
 /** Mensaje de error si los horarios no sirven para armar el plan; null si están bien. */

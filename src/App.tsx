@@ -339,7 +339,7 @@ function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className={`font-bold flex items-center gap-2 ${isDark ? 'text-zinc-100' : 'text-zinc-900'}`}>
-              <Clock size={18} /> Registro de hoy
+              <Clock size={18} /> Registro de hoy{logs.length > 0 ? ` (${logs.length})` : ''}
             </h3>
             {logs.length > 0 && (
               <button
@@ -358,10 +358,15 @@ function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
               Aún no hay registros para hoy.
             </p>
           ) : (
-            logs
-              .slice()
-              .reverse()
-              .map(log => <LogEntry key={log.id} log={log} theme={theme} />)
+            <div
+              className="scroll-list max-h-[22rem] overflow-y-auto overscroll-contain space-y-3 pr-1"
+              data-testid="log-list"
+            >
+              {logs
+                .slice()
+                .reverse()
+                .map(log => <LogEntry key={log.id} log={log} theme={theme} />)}
+            </div>
           )}
         </div>
       </main>

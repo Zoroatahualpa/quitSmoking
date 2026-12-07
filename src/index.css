@@ -116,3 +116,24 @@
 .animate-pulse-soft {
   animation: pulse-soft 2s ease-in-out infinite;
 }
+
+/* ============================================================
+   BARRA DE DESPLAZAMIENTO de las listas largas (.scroll-list)
+
+   En el WebView de Android la barra normal solo aparece un
+   instante mientras deslizas. Con estos estilos queda una barra
+   fina siempre visible, clara u oscura según el tema.
+   ============================================================ */
+.scroll-list::-webkit-scrollbar {
+  width: 6px;
+}
+.scroll-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-list::-webkit-scrollbar-thumb {
+  background: #d4d4d8;      /* zinc-300 */
+  border-radius: 9999px;
+}
+:root.dark .scroll-list::-webkit-scrollbar-thumb {
+  background: #52525b;      /* zinc-600 */
+}
