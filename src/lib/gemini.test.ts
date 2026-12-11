@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_GEMINI_MODEL, determineMoment, generateMotivationalMessage } from './gemini';
+import {
+  DEFAULT_GEMINI_MODEL, buildPrompt, determineMoment, generateMotivationalMessage, getFallbackMessage,
+} from './gemini';
 import type { MotivationContext } from './gemini';
 
 const ctx: MotivationContext = {
-  userName: 'Ana',
-  daysInPlan: 5,
-  cigarettesToday: 3,
-  dailyTarget: 10,
-  totalSavings: 4.5,
-  progressPercent: 16,
-  moment: 'success',
+  userName: 'Ana', moment: 'success', daysInPlan: 5, progressPercent: 16,
+  cigarettesToday: 3, dailyTarget: 10, intervalMin: 96, totalSavedCents: 450,
 };
 
 const ok = (parts: unknown[]) =>
@@ -55,7 +52,6 @@ describe('generateMotivationalMessage', () => {
     const prompt: string = sentBody().contents[0].parts[0].text;
     expect(prompt).toContain('{{nombre}}');
     expect(prompt).not.toContain('Ana');
-    // el tope de salida incluye el "razonamiento" del modelo: debe ser holgado
     expect(sentBody().generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(512);
   });
 
@@ -106,13 +102,53 @@ describe('generateMotivationalMessage', () => {
   });
 });
 
+describe('prompts de la v1.2: solo cifras, nunca el nombre', () => {
+  const over: MotivationContext = { ...ctx, moment: 'over', cigarettesToday: 22, dailyTarget: 20, overBy: 2, intervalMin: 48 };
+  it('tope superado: firme, con las cifras del día y sin insultar', () => {
+    const p = buildPrompt(over);
+    expect(p).toContain('22 cigarrillos con un tope de 20 (2 de más)');
+    expect(p).toContain('48 min');
+    expect(p).toContain('firme');
+    expect(p).toContain('máximo 3 frases');
+    expect(p).toContain('Nunca insultes');
+    expect(p).not.toContain('Ana');
+    expect(p).toContain('{{nombre}}');
+  });
+  it('ajuste de hábito: reconoce la sinceridad y propone la nueva base', () => {
+    const p = buildPrompt({ ...ctx, moment: 'calibrating', cigarettesToday: 22, newBase: 22 });
+    expect(p).toContain('nuevo punto de partida sería 22');
+    expect(p).toContain('sin juicio ni regaños');
+    expect(p).not.toContain('Ana');
+  });
+  it('resumen del día: ahorro real en dólares contra la meta y contra el hábito', () => {
+    const p = buildPrompt({
+      ...ctx, moment: 'daySummary', cigarettesToday: 15, dailyTarget: 18, failures: 1,
+      savedVsTargetCents: 150, savedVsHabitCents: 250, totalSavedCents: 1250, nextTarget: 18, nextIntervalMin: 54,
+    });
+    expect(p).toContain('Fumó 15 de 18');
+    expect(p).toContain('$1.50 contra su meta y $2.50 contra su hábito');
+    expect(p).toContain('$12.50');
+    expect(p).toContain('54 min');
+    expect(p).not.toContain('Ana');
+  });
+  it('los momentos normales usan el ahorro real en dólares', () => {
+    expect(buildPrompt(ctx)).toContain('$4.50');
+  });
+  it('los mensajes locales de cada momento existen y llevan las cifras reales', () => {
+    expect(getFallbackMessage(over)).toMatch(/22.*20/);
+    expect(getFallbackMessage({ ...ctx, moment: 'calibrating', cigarettesToday: 22, newBase: 22 })).toContain('22');
+    expect(getFallbackMessage({ ...ctx, moment: 'daySummary', savedVsHabitCents: 250 })).toContain('$2.50');
+  });
+});
+
 describe('determineMoment', () => {
   it('según cómo fue el cigarrillo y la hora', () => {
     expect(determineMoment('early')).toBe('struggle');
-    expect(determineMoment('over')).toBe('struggle');
+    expect(determineMoment('over')).toBe('over');
+    expect(determineMoment('over', true)).toBe('calibrating');
     expect(determineMoment('controlled')).toBe('success');
-    expect(determineMoment('first', new Date(2026, 0, 1, 8))).toBe('morning');
-    expect(determineMoment('first', new Date(2026, 0, 1, 13))).toBe('midday');
-    expect(determineMoment('first', new Date(2026, 0, 1, 20))).toBe('evening');
+    expect(determineMoment('first', false, new Date(2026, 0, 1, 8))).toBe('morning');
+    expect(determineMoment('first', false, new Date(2026, 0, 1, 13))).toBe('midday');
+    expect(determineMoment('first', false, new Date(2026, 0, 1, 20))).toBe('evening');
   });
 });

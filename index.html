@@ -55,6 +55,26 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // Aviso de WebView antiguo. Va aquí (JavaScript sencillo y estilos en línea) porque, si el
+      // WebView es muy viejo, el CSS de Tailwind 4 puede no cargar. Tailwind 4 pide Chrome 111 o superior.
+      (function() {
+        try {
+          var m = /Chrome\/(\d+)/.exec(navigator.userAgent);
+          if (m && parseInt(m[1], 10) < 111) {
+            window.addEventListener("DOMContentLoaded", function() {
+              var d = document.createElement("div");
+              d.setAttribute("role", "alert");
+              d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:14px 16px;" +
+                "background:#fef3c7;color:#78350f;font:14px/1.4 sans-serif;border-bottom:1px solid #f59e0b;";
+              d.textContent = "Tu Android System WebView está desactualizado (versión " + m[1] +
+                "). Actualízalo desde Google Play para que la app se vea bien.";
+              document.body.appendChild(d);
+            });
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <!--

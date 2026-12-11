@@ -12,13 +12,13 @@ import {
 } from 'firebase/auth';
 import type { Auth, User } from 'firebase/auth';
 import {
-  Timestamp, collection, doc, getFirestore, increment, initializeFirestore,
-  onSnapshot, persistentLocalCache, query, serverTimestamp, setDoc, where, writeBatch,
+  Timestamp, collection, deleteField, doc, getFirestore, increment, initializeFirestore,
+  onSnapshot, persistentLocalCache, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import type { Firestore, Unsubscribe } from 'firebase/firestore';
 
-import { parseLog, parseProfile } from './parsers';
-import type { CigaretteLog, LogStatus, Profile, UserData, WakeUp } from '../types';
+import { parseDay, parseLog, parseProfile } from './parsers';
+import type { CigaretteLog, DaySummary, LogStatus, Profile, UserData } from '../types';
 
 // ── Configuración ────────────────────────────────────────────
 
@@ -138,8 +138,28 @@ export function watchProfile(
   );
 }
 
+/** Todos los días de la persona, del más antiguo al más reciente (por hora de Desperté). */
+export function watchDays(
+  uid: string,
+  onDays: (days: DaySummary[]) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  const { db } = services();
+  return onSnapshot(
+    collection(db, 'users', uid, 'days'),
+    snap => {
+      const days = snap.docs
+        .map(d => parseDay(d.id, d.data()))
+        .filter((d): d is DaySummary => d !== null)
+        .sort((a, b) => a.wakeUpAt - b.wakeUpAt || a.dayKey.localeCompare(b.dayKey));
+      onDays(days);
+    },
+    onError,
+  );
+}
+
 /**
- * Registros de un día del plan. Se filtra por un solo campo y se ordena aquí,
+ * Registros de un día. Se filtra por un solo campo y se ordena aquí,
  * así Firestore no pide crear ningún índice compuesto.
  */
 export function watchLogs(
@@ -165,47 +185,104 @@ export function watchLogs(
 
 // ── Firestore: escritura ─────────────────────────────────────
 
+export interface NewLog {
+  timestamp: number;
+  status: LogStatus;
+  calibrating: boolean;
+}
+
+/** Cuánto suma (o resta) un registro a los contadores del resumen del día. */
+function counterDeltas(log: Pick<NewLog, 'status' | 'calibrating'>, sign: 1 | -1) {
+  return {
+    smoked: increment(sign),
+    ...(log.status === 'early' ? { earlyCount: increment(sign) } : {}),
+    ...(log.status === 'over' && !log.calibrating ? { overCount: increment(sign) } : {}),
+    ...(log.status === 'over' && log.calibrating ? { calibratingCount: increment(sign) } : {}),
+  };
+}
+
+/** Lo que se guarda de un día (la clave va en el id del documento). */
+function dayData(day: DaySummary) {
+  const { dayKey: _dayKey, wakeUpAt, ...rest } = day;
+  return { ...rest, wakeUpAt: Timestamp.fromMillis(wakeUpAt) };
+}
+
+function logData(dayKey: string, log: NewLog) {
+  return {
+    timestamp: Timestamp.fromMillis(log.timestamp),
+    dayKey,
+    status: log.status,
+    calibrating: log.calibrating,
+  };
+}
+
 export async function createProfile(
   uid: string,
   data: UserData,
   planStartDate: string,
 ): Promise<void> {
   const { db } = services();
-  await setDoc(doc(db, 'users', uid), {
-    ...data,
-    planStartDate,
-    totalSavings: 0,
-    wakeUp: null,
-    createdAt: serverTimestamp(),
-  });
+  await setDoc(doc(db, 'users', uid), { ...data, planStartDate, createdAt: serverTimestamp() });
 }
 
-export async function setWakeUp(uid: string, wakeUp: WakeUp): Promise<void> {
+/**
+ * "Desperté": abre un día nuevo con todos sus valores congelados.
+ * Si viene un primer cigarrillo (el caso "¿Te acabas de despertar? Sí"), se guarda en el mismo paso:
+ * en ese caso `day` ya trae los contadores sumados.
+ */
+export async function startDay(uid: string, day: DaySummary, firstLog?: NewLog): Promise<void> {
   const { db } = services();
-  await setDoc(doc(db, 'users', uid), { wakeUp }, { merge: true });
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', uid, 'days', day.dayKey), dayData(day));
+  if (firstLog) batch.set(doc(collection(db, 'users', uid, 'logs')), logData(day.dayKey, firstLog));
+  await batch.commit();
 }
 
-/** Guarda el registro y suma su ahorro al total, en una sola operación. */
+/** "Me voy a dormir". */
+export async function closeDay(uid: string, dayKey: string, sleepAt: number): Promise<void> {
+  const { db } = services();
+  await updateDoc(doc(db, 'users', uid, 'days', dayKey), { sleepAt: Timestamp.fromMillis(sleepAt) });
+}
+
+/**
+ * Guarda un registro y actualiza los contadores del día en el mismo paso.
+ * `reopen` borra el "Me voy a dormir" (la persona dijo que seguía despierta).
+ */
 export async function addLog(
   uid: string,
-  log: { timestamp: number; dayKey: string; status: LogStatus; savings: number },
+  dayKey: string,
+  log: NewLog,
+  opts: { reopen?: boolean } = {},
 ): Promise<void> {
   const { db } = services();
   const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'users', uid, 'logs')), {
-    timestamp: Timestamp.fromMillis(log.timestamp),
-    dayKey: log.dayKey,
-    status: log.status,
-    savings: log.savings,
+  batch.set(doc(collection(db, 'users', uid, 'logs')), logData(dayKey, log));
+  batch.update(doc(db, 'users', uid, 'days', dayKey), {
+    ...counterDeltas(log, 1),
+    ...(opts.reopen ? { sleepAt: deleteField() } : {}),
   });
-  batch.update(doc(db, 'users', uid), { totalSavings: increment(log.savings) });
   await batch.commit();
 }
 
-export async function deleteLog(uid: string, logId: string, savings: number): Promise<void> {
+/** "Deshacer último": borra el registro y revierte los contadores del día. */
+export async function deleteLog(uid: string, dayKey: string, log: CigaretteLog): Promise<void> {
   const { db } = services();
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'users', uid, 'logs', logId));
-  batch.update(doc(db, 'users', uid), { totalSavings: increment(-savings) });
+  batch.delete(doc(db, 'users', uid, 'logs', log.id));
+  batch.update(doc(db, 'users', uid, 'days', dayKey), counterDeltas(log, -1));
   await batch.commit();
+}
+
+/** Respuesta a "¿Tomamos X como tu punto de partida?". */
+export async function answerBase(
+  uid: string,
+  dayKey: string,
+  accepted: boolean,
+  base: number,
+): Promise<void> {
+  const { db } = services();
+  await updateDoc(
+    doc(db, 'users', uid, 'days', dayKey),
+    accepted ? { confirmedBase: base } : { baseDeclined: true },
+  );
 }

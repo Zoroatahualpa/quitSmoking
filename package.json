@@ -21,6 +21,7 @@
     "@capacitor/core": "^6.0.0",
     "@capacitor/local-notifications": "^6.0.0",
     "@tailwindcss/vite": "^4.1.14",
+    "capacitor-native-settings": "^6.0.6",
     "firebase": "^10.14.1",
     "lucide-react": "^0.400.0",
     "motion": "^11.0.0",

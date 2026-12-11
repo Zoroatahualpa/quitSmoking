@@ -1,28 +1,39 @@
 // ============================================================
-// Lógica del plan: fechas LOCALES, meta diaria, intervalos y ahorro.
+// Reglas del plan (v1.2): meta diaria, horas despierto, espera fija y ahorro real.
 // Son funciones puras (sin React ni Firebase) para poder probarlas.
 // ============================================================
-import type { LogStatus, UserData } from '../types';
+import type { DaySummary, LogStatus, UserData } from '../types';
 
 export const LIMITS = {
   nameMax: 30,
   cigarettesPerDay: { min: 1, max: 100 },
   packPrice: { min: 0.01, max: 1000 },
   cigarettesPerPack: { min: 1, max: 100 },
-  /** Mínimo de horas entre "Dormir" y "Despertar". */
+  /** Mínimo entre "Dormir" y "Despertar". */
   minSleepMinutes: 60,
-  /** Mínimo de horas despierto al día. */
+  /** Mínimo despierto al día. */
   minActiveMinutes: 120,
 } as const;
 
-/** Evita temporizadores de segundos si la meta es muy alta. */
+/** Salvaguarda interna: la espera nunca baja de 5 minutos. */
 export const MIN_INTERVAL_MIN = 5;
+/** Días con "Desperté" durante los que el plan se ajusta al consumo real. */
+export const AJUSTE_DIAS = 7;
+/** Rango admitido para las horas de sueño (descarta datos raros). */
+export const SLEEP_RANGE_MIN = { min: 180, max: 720 } as const;
+export const NIGHTS_WINDOW = 7;
+export const MIN_NIGHTS = 3;
+/** Sueño inferido: horas mínimas sin actividad (además de ya haber cruzado la medianoche). */
+export const INFERENCE_MIN_INACTIVITY_MIN = 240;
+/** Mínimo entre mensajes del Coach por cigarrillos de más. */
+export const COACH_MIN_GAP_MS = 15 * 60_000;
+export const PAUSE_SECONDS = 60;
 
 const MS_PER_MIN = 60_000;
 const MS_PER_DAY = 86_400_000;
 const DAY_MIN = 1440;
 
-// ── Horarios ─────────────────────────────────────────────────
+// ── Horarios del onboarding ──────────────────────────────────
 
 /** "HH:MM" → minutos desde medianoche. NaN si el formato no es válido. */
 export function parseHHMM(value: string): number {
@@ -34,49 +45,17 @@ export function parseHHMM(value: string): number {
   return h * 60 + min;
 }
 
-export interface Schedule {
-  wakeMin: number;
-  sleepMin: number;
-  /** Minutos dormido (de "Dormir" a "Despertar"). */
-  sleepWindowMin: number;
-  /** Minutos despierto (de "Despertar" a "Dormir"). */
-  activeMin: number;
-  /**
-   * Hora (en minutos desde medianoche) en que cambia el día del plan.
-   * Normalmente es la medianoche (0). Si te duermes DESPUÉS de medianoche
-   * (p. ej. 02:00–10:00), a esa hora sigues despierto, así que el día
-   * cambia a la mitad de tu sueño y tu día no se parte en dos.
-   */
-  rolloverMin: number;
-}
-
-export function scheduleOf(u: Pick<UserData, 'wakeTime' | 'sleepTime'>): Schedule {
+/** Minutos que la persona dice dormir (de "Dormir" a "Despertar"). */
+export function profileSleepMin(u: Pick<UserData, 'wakeTime' | 'sleepTime'>): number {
   let wake = parseHHMM(u.wakeTime);
   let sleep = parseHHMM(u.sleepTime);
   if (Number.isNaN(wake)) wake = 7 * 60;
   if (Number.isNaN(sleep)) sleep = 23 * 60;
-  // Horarios iguales no tienen sentido: asumimos 8 horas de sueño.
-  if (sleep === wake) sleep = (wake - 8 * 60 + DAY_MIN) % DAY_MIN;
-
-  const sleepWindowMin = (wake - sleep + DAY_MIN) % DAY_MIN;
-  return {
-    wakeMin: wake,
-    sleepMin: sleep,
-    sleepWindowMin,
-    activeMin: DAY_MIN - sleepWindowMin,
-    rolloverMin: rolloverFor(sleep, sleepWindowMin),
-  };
+  const asleep = (wake - sleep + DAY_MIN) % DAY_MIN;
+  return asleep === 0 ? 8 * 60 : asleep;
 }
 
-/** Medianoche si cae dentro de tu sueño; si no, la mitad de tu sueño. */
-function rolloverFor(sleepMin: number, sleepWindowMin: number): number {
-  const minutesFromSleepToMidnight = (DAY_MIN - sleepMin) % DAY_MIN;
-  return minutesFromSleepToMidnight < sleepWindowMin
-    ? 0
-    : (sleepMin + Math.floor(sleepWindowMin / 2)) % DAY_MIN;
-}
-
-/** Mensaje de error si los horarios no sirven para armar el plan; null si están bien. */
+/** Mensaje de error si los horarios no sirven; null si están bien. */
 export function scheduleError(wakeTime: string, sleepTime: string): string | null {
   const wake = parseHHMM(wakeTime);
   const sleep = parseHHMM(sleepTime);
@@ -93,7 +72,7 @@ export function scheduleError(wakeTime: string, sleepTime: string): string | nul
   return null;
 }
 
-// ── Días (siempre en hora local del teléfono) ────────────────
+// ── Claves de día (siempre en hora local del teléfono) ───────
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -102,9 +81,21 @@ export function formatDayKey(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Fecha local de un instante, como "YYYY-MM-DD". */
+export function localDateKey(ms: number): string {
+  return formatDayKey(new Date(ms));
+}
+
+/** Acepta "2026-12-07" y "2026-12-07-2" (día repetido). */
 export function parseDayKey(key: string): { y: number; m: number; d: number } | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:-\d+)?$/.exec(key);
   return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
+}
+
+/** La parte de fecha de una clave de día: "2026-12-07-2" → "2026-12-07". */
+export function dayKeyDate(key: string): string {
+  const p = parseDayKey(key);
+  return p ? `${p.y}-${pad(p.m)}-${pad(p.d)}` : key;
 }
 
 /** Días de calendario entre dos claves. No depende de horario de verano. */
@@ -115,27 +106,25 @@ export function daysBetween(fromKey: string, toKey: string): number {
   return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / MS_PER_DAY);
 }
 
-/** Día del plan al que pertenece un instante (usa la hora de pared local). */
-export function dayKeyAt(ms: number, rolloverMin: number): string {
-  const d = new Date(ms);
-  if (d.getHours() * 60 + d.getMinutes() < rolloverMin) d.setDate(d.getDate() - 1);
-  return formatDayKey(d);
+export function addDaysToKey(dateKey: string, n: number): string {
+  const p = parseDayKey(dateKey);
+  if (!p) return dateKey;
+  const d = new Date(Date.UTC(p.y, p.m - 1, p.d + n));
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-/** Instante local de las `minutes` (desde medianoche) del día `dayKey` (+ días). */
-export function localTimestamp(dayKey: string, minutes: number, plusDays = 0): number {
-  const p = parseDayKey(dayKey);
-  if (!p) return NaN;
-  return new Date(p.y, p.m - 1, p.d + plusDays, Math.floor(minutes / 60), minutes % 60).getTime();
-}
-
-/** Hora nominal de despertar y de dormir para un día del plan. */
-export function dayWindow(dayKey: string, s: Schedule): { wakeAt: number; sleepAt: number } {
-  return {
-    wakeAt: localTimestamp(dayKey, s.wakeMin),
-    // Si la hora de dormir es "menor" que la de despertar, ocurre ya de madrugada.
-    sleepAt: localTimestamp(dayKey, s.sleepMin, s.sleepMin > s.wakeMin ? 0 : 1),
-  };
+/**
+ * Clave del día que empieza con este "Desperté": la fecha local del despertar.
+ * Si ya hay un día con esa fecha (despertó dos veces el mismo día), usa -2, -3…
+ */
+export function uniqueDayKey(wakeUpAt: number, existing: Iterable<string>): string {
+  const taken = new Set(existing);
+  const base = localDateKey(wakeUpAt);
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 // ── Meta diaria ──────────────────────────────────────────────
@@ -150,8 +139,8 @@ export function planDayIndex(planStartDate: string, dayKey: string): number {
 }
 
 /**
- * Baja linealmente desde el consumo habitual hasta 0 al terminar el plazo.
- * Se redondea hacia arriba: la meta nunca baja más rápido que la recta.
+ * Tope de cigarrillos de un día: baja en línea recta desde la base hasta 0 al cumplirse el plazo.
+ * Se redondea hacia arriba: nunca baja más rápido que la recta. Es un tope, no una cuota.
  */
 export function dailyTargetFor(
   u: Pick<UserData, 'cigarettesPerDay' | 'monthsToQuit'>,
@@ -169,58 +158,141 @@ export function planProgressPercent(planStartDate: string, dayKey: string, month
   return Math.min(100, Math.round((planDayIndex(planStartDate, dayKey) / total) * 100));
 }
 
-// ── Espera entre cigarrillos ─────────────────────────────────
+// ── Horas despierto y espera fija ────────────────────────────
 
 /**
- * Hora (ms) a partir de la cual toca el siguiente cigarrillo permitido.
- * Reparte lo que queda de la meta en el tiempo que queda hasta dormir:
- *   intervalo = minutos hasta dormir ÷ (cigarrillos restantes + 1)
- * Si vas "a tiempo" da lo mismo que dividir el día en partes iguales;
- * si te adelantas o empiezas tarde, se reajusta solo.
- * Devuelve null si ya no quedan cigarrillos de la meta de hoy.
+ * Noches reales (en minutos) de las últimas NIGHTS_WINDOW: desde el "Me voy a dormir" de un día
+ * hasta el "Desperté" del siguiente. Solo cuentan las noches cerradas con el botón y dentro del rango.
+ * `days` debe venir ordenado de más antiguo a más reciente.
  */
-export function nextAllowedAt(p: {
-  lastLogAt: number;
-  smokedToday: number;
+export function nightsFromDays(days: ReadonlyArray<Pick<DaySummary, 'wakeUpAt' | 'sleepAt'>>): number[] {
+  const nights: number[] = [];
+  for (let i = 1; i < days.length; i++) {
+    const sleepAt = days[i - 1].sleepAt;
+    nights.push(sleepAt === null ? NaN : (days[i].wakeUpAt - sleepAt) / MS_PER_MIN);
+  }
+  return nights
+    .slice(-NIGHTS_WINDOW)
+    .filter(n => Number.isFinite(n) && n >= SLEEP_RANGE_MIN.min && n <= SLEEP_RANGE_MIN.max);
+}
+
+/** Sueño estimado: promedio de las noches reales (mínimo 3); si no hay, el del perfil. */
+export function estimateSleepMin(
+  u: Pick<UserData, 'wakeTime' | 'sleepTime'>,
+  days: ReadonlyArray<Pick<DaySummary, 'wakeUpAt' | 'sleepAt'>>,
+): number {
+  const nights = nightsFromDays(days);
+  const raw =
+    nights.length >= MIN_NIGHTS
+      ? nights.reduce((sum, n) => sum + n, 0) / nights.length
+      : profileSleepMin(u);
+  return Math.round(Math.min(SLEEP_RANGE_MIN.max, Math.max(SLEEP_RANGE_MIN.min, raw)));
+}
+
+/** Horas despierto (en minutos) = 24 h − sueño. */
+export const awakeMinFor = (sleepMin: number): number => DAY_MIN - sleepMin;
+
+/** Espera fija entre cigarrillos: ceil(horas despierto ÷ tope), nunca menos de 5 min. 0 si el tope es 0. */
+export function intervalMinFor(awakeMin: number, target: number): number {
+  if (target <= 0) return 0;
+  return Math.max(MIN_INTERVAL_MIN, Math.ceil(awakeMin / target));
+}
+
+/**
+ * Hora del próximo cigarrillo previsto: el último REAL + la espera. No hay "recuperación" del
+ * tiempo esperado de más. null si no hay cuenta (sin cigarrillos aún) o ya no queda tope.
+ */
+export function nextCigaretteAt(p: {
+  lastLogAt: number | null;
+  smoked: number;
   target: number;
-  sleepAt: number;
-  activeMin: number;
+  intervalMin: number;
 }): number | null {
-  const remaining = p.target - p.smokedToday;
-  if (remaining <= 0) return null;
+  if (p.lastLogAt === null || p.target <= 0 || p.smoked >= p.target || p.intervalMin <= 0) return null;
+  return p.lastLogAt + p.intervalMin * MS_PER_MIN;
+}
 
-  const minutesToSleep = (p.sleepAt - p.lastLogAt) / MS_PER_MIN;
-  const interval =
-    minutesToSleep > 0 ? minutesToSleep / (remaining + 1) : p.activeMin / p.target;
+/** Hora (ms) del aviso, o null si no debe haber aviso (sin cupo, ya pasó o cae después de dormir). */
+export function notificationAt(p: { nextAt: number | null; expectedSleepAt: number; now: number }): number | null {
+  if (p.nextAt === null) return null;
+  if (p.nextAt <= p.now + 1500) return null;
+  if (p.nextAt >= p.expectedSleepAt) return null;
+  return p.nextAt;
+}
 
-  return p.lastLogAt + Math.max(MIN_INTERVAL_MIN, interval) * MS_PER_MIN;
+export interface Classification {
+  status: LogStatus;
+  /** Superó su base declarada durante el ajuste inicial: no es un fallo. */
+  calibrating: boolean;
+  /** Corresponde la pausa de 60 s con el Coach antes de registrar. */
+  needsPause: boolean;
 }
 
 export function classifyCigarette(p: {
   smokedBefore: number;
   target: number;
+  baseline: number;
+  inAdjustment: boolean;
   now: number;
-  nextAllowed: number | null;
-}): LogStatus {
-  if (p.smokedBefore >= p.target) return 'over';
-  if (p.smokedBefore === 0) return 'first';
-  return p.nextAllowed !== null && p.now < p.nextAllowed ? 'early' : 'controlled';
+  nextAt: number | null;
+}): Classification {
+  if (p.smokedBefore >= p.target) {
+    const calibrating = p.inAdjustment && p.smokedBefore >= p.baseline;
+    return { status: 'over', calibrating, needsPause: !calibrating };
+  }
+  if (p.smokedBefore === 0) return { status: 'first', calibrating: false, needsPause: false };
+  const early = p.nextAt !== null && p.now < p.nextAt;
+  return { status: early ? 'early' : 'controlled', calibrating: false, needsPause: false };
 }
 
-// ── Dinero ───────────────────────────────────────────────────
+// ── Sueño inferido ───────────────────────────────────────────
 
-export function costPerCigarette(u: Pick<UserData, 'packPrice' | 'cigarettesPerPack'>): number {
-  return u.cigarettesPerPack > 0 ? u.packPrice / u.cigarettesPerPack : 0;
+/** Horas sin actividad (en minutos) para dar por dormida a la persona: max(4 h, espera + 1 h). */
+export const inferenceThresholdMin = (intervalMin: number): number =>
+  Math.max(INFERENCE_MIN_INACTIVITY_MIN, intervalMin + 60);
+
+// ── Dinero (en centavos de USD) ──────────────────────────────
+
+/** Costo de un cigarrillo en centavos (puede tener decimales: $5,50 / 20 = 27,5). */
+export function costPerCigaretteCents(u: Pick<UserData, 'packPrice' | 'cigarettesPerPack'>): number {
+  if (u.cigarettesPerPack <= 0) return 0;
+  return Math.round((u.packPrice / u.cigarettesPerPack) * 10_000) / 100;
 }
 
-/**
- * Ahorro de un cigarrillo: cuántos cigarrillos habrías fumado con tu ritmo
- * de antes durante el tiempo que aguantaste (menos el que acabas de fumar).
- * `gapMin` = minutos desde el cigarrillo anterior (o desde que despertaste).
- */
-export function savingsForGap(u: UserData, gapMin: number): number {
-  if (u.cigarettesPerDay <= 0 || gapMin <= 0) return 0;
-  const habitIntervalMin = scheduleOf(u).activeMin / u.cigarettesPerDay;
-  const avoided = Math.max(0, gapMin / habitIntervalMin - 1);
-  return Math.round(avoided * costPerCigarette(u) * 10_000) / 10_000;
+/** Siempre un número entero de centavos. */
+export const savingsCents = (cigarettes: number, costPerCigCents: number): number =>
+  Math.round(Math.max(0, cigarettes) * costPerCigCents);
+
+export interface DaySavings {
+  /** Contra la meta: lo que no gastó respecto a lo que tenía permitido. */
+  vsTargetCents: number;
+  /** Contra el hábito: dinero real que dejó de gastar. Es el que suma al total. */
+  vsHabitCents: number;
 }
+
+export function daySavings(
+  d: Pick<DaySummary, 'baseline' | 'target' | 'costPerCigCents'>,
+  smoked: number,
+): DaySavings {
+  return {
+    vsTargetCents: savingsCents(d.target - smoked, d.costPerCigCents),
+    vsHabitCents: savingsCents(d.baseline - smoked, d.costPerCigCents),
+  };
+}
+
+// ── Hábito real: ajuste del punto de partida ─────────────────
+
+/** Base vigente: la declarada o la mayor que la persona confirmó en sus primeros días. Solo sube. */
+export function effectiveBase(
+  declared: number,
+  previousDays: ReadonlyArray<Pick<DaySummary, 'confirmedBase'>>,
+): number {
+  let base = declared;
+  previousDays.forEach((d, i) => {
+    if (i < AJUSTE_DIAS && d.confirmedBase !== null) base = Math.max(base, d.confirmedBase);
+  });
+  return base;
+}
+
+/** ¿El día número `ordinal` (1 = el primero con Desperté) está dentro de la ventana de ajuste? */
+export const inAdjustmentWindow = (ordinal: number): boolean => ordinal <= AJUSTE_DIAS;

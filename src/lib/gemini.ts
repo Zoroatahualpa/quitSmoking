@@ -1,11 +1,14 @@
 // ============================================================
-// "Coach IA": un mensaje corto después de cada registro.
+// "Coach IA": mensajes cortos del Coach (después de un cigarrillo, al pasarse del tope y al cerrar el día).
 // Si falta la clave o la IA falla, se muestra un mensaje local: la app no se rompe.
 //
 // CAMBIAR DE MODELO: edita VITE_GEMINI_MODEL en el .env y vuelve a compilar
 // (los pasos están en el README). No hace falta tocar este archivo.
+//
+// A Google solo viajan CIFRAS y un marcador {{nombre}}: nunca el nombre real.
 // ============================================================
 import type { LogStatus } from '../types';
+import { formatInterval, formatUsd } from './format';
 
 /** Modelo por defecto si no pones VITE_GEMINI_MODEL. Lista vigente: ai.google.dev/gemini-api/docs/models */
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -15,18 +18,46 @@ const TIMEOUT_MS = 12_000;
 /** El nombre real nunca se envía a Google: va este marcador y se sustituye aquí. */
 const NAME_MARKER = '{{nombre}}';
 
+export type CoachMoment =
+  | 'morning' | 'midday' | 'evening'   // primer cigarrillo del día, según la hora
+  | 'success'                          // esperó el tiempo completo
+  | 'struggle'                         // fumó antes de tiempo
+  | 'over'                             // superó el tope del día (mensaje firme)
+  | 'calibrating'                      // fumó más de lo que declaró en la primera semana
+  | 'daySummary';                      // al pulsar "Me voy a dormir"
+
 export interface MotivationContext {
   userName: string;
+  moment: CoachMoment;
   daysInPlan: number;
+  progressPercent: number;
+  /** Cigarrillos de hoy, contando el que se acaba de registrar. */
   cigarettesToday: number;
   dailyTarget: number;
-  totalSavings: number;
-  progressPercent: number;
-  moment: 'morning' | 'midday' | 'evening' | 'success' | 'struggle';
+  /** Espera fija del día, en minutos. */
+  intervalMin: number;
+  /** Ahorro acumulado contra el hábito de los días cerrados, en centavos de USD. */
+  totalSavedCents: number;
+  /** over: cuántos cigarrillos por encima del tope. */
+  overBy?: number;
+  /** calibrating: el punto de partida que se propondría (lo que fumó hoy). */
+  newBase?: number;
+  /** daySummary */
+  savedVsTargetCents?: number;
+  savedVsHabitCents?: number;
+  failures?: number;
+  nextTarget?: number;
+  nextIntervalMin?: number;
 }
 
-export function determineMoment(status: LogStatus, now: Date = new Date()): MotivationContext['moment'] {
-  if (status === 'early' || status === 'over') return 'struggle';
+export function determineMoment(
+  status: LogStatus,
+  calibrating = false,
+  now: Date = new Date(),
+): CoachMoment {
+  if (calibrating) return 'calibrating';
+  if (status === 'over') return 'over';
+  if (status === 'early') return 'struggle';
   if (status === 'controlled') return 'success';
   const hour = now.getHours();
   if (hour < 11) return 'morning';
@@ -137,30 +168,85 @@ function cleanMessage(text: string, userName: string): string {
     .replace(/\{\{\s*nombre\s*\}\}/gi, () => userName)
     .replace(/^["“”']+|["“”']+$/g, '')
     .trim()
-    .slice(0, 500);
+    .slice(0, 600);
 }
 
 // ── Prompt ───────────────────────────────────────────────────
 
-function buildPrompt(ctx: MotivationContext): string {
-  const momentDescriptions: Record<MotivationContext['moment'], string> = {
-    morning: 'acaba de empezar el día y está a punto de registrar su primer cigarrillo',
-    midday: 'está en la mitad del día controlando su consumo',
-    evening: 'casi termina el día y ha mantenido su meta',
-    success: 'acaba de esperar el tiempo completo antes de fumar (lo hizo con disciplina)',
-    struggle: 'fumó antes de tiempo o superó su meta de hoy y necesita ánimo para no rendirse',
-  };
+const COMMON_RULES = `- Escribe en español, sin emojis, sin comillas y sin mencionar medicamentos ni tratamientos médicos
+- Nunca insultes, humilles ni juzgues a la persona
+- Responde SOLO con el mensaje, sin explicaciones adicionales`;
 
-  return `Eres un coach de salud empático y motivador especializado en ayudar a personas a dejar de fumar.
+export function buildPrompt(ctx: MotivationContext): string {
+  switch (ctx.moment) {
+    case 'over':
+      return `Eres un coach de salud firme pero respetuoso que ayuda a reducir el consumo de tabaco.
+La persona acaba de superar su tope diario. Escribe UN SOLO mensaje de máximo 3 frases.
+
+DATOS:
+- Nombre: escribe exactamente el marcador ${NAME_MARKER} (se reemplaza después por su nombre real)
+- Hoy lleva ${ctx.cigarettesToday} cigarrillos con un tope de ${ctx.dailyTarget} (${ctx.overBy ?? ctx.cigarettesToday - ctx.dailyTarget} de más)
+- La espera del día entre cigarrillos es de ${formatInterval(ctx.intervalMin)}
+- Va por el día ${ctx.daysInPlan} del plan
+
+REGLAS:
+- Sé firme y específico: menciona las cifras del día
+- Da UNA acción concreta para el próximo antojo (beber agua, respirar hondo, caminar cinco minutos)
+- Incluye una frase para no abandonar el plan: un exceso no borra lo avanzado
+- Incluye el marcador ${NAME_MARKER} UNA vez
+${COMMON_RULES}`;
+
+    case 'calibrating':
+      return `Eres un coach de salud cálido que ayuda a reducir el consumo de tabaco.
+La persona está en su primera semana y registró más cigarrillos de los que había declarado. Está siendo sincera.
+Escribe UN SOLO mensaje de reconocimiento, máximo 3 frases.
+
+DATOS:
+- Nombre: escribe exactamente el marcador ${NAME_MARKER} (se reemplaza después por su nombre real)
+- Hoy lleva ${ctx.cigarettesToday} cigarrillos
+- Su nuevo punto de partida sería ${ctx.newBase ?? ctx.cigarettesToday} cigarrillos al día
+
+REGLAS:
+- Agradece que registre su consumo real: eso es lo que permite ajustar el plan
+- Di cuál sería el nuevo punto de partida y que el plan se ajusta desde ahí, sin juicio ni regaños
+- Incluye el marcador ${NAME_MARKER} UNA vez
+${COMMON_RULES}`;
+
+    case 'daySummary':
+      return `Eres un coach de salud empático que ayuda a reducir el consumo de tabaco.
+La persona acaba de cerrar su día (se va a dormir). Escribe UN SOLO mensaje de cierre, máximo 3 frases.
+
+DATOS DEL DÍA:
+- Nombre: escribe exactamente el marcador ${NAME_MARKER} (se reemplaza después por su nombre real)
+- Fumó ${ctx.cigarettesToday} de ${ctx.dailyTarget} cigarrillos permitidos${ctx.failures ? `, con ${ctx.failures} fallo(s) (adelantados o por encima del tope)` : ''}
+- Ahorro del día: ${formatUsd(ctx.savedVsTargetCents ?? 0)} contra su meta y ${formatUsd(ctx.savedVsHabitCents ?? 0)} contra su hábito de antes
+- Ahorro acumulado contra su hábito: ${formatUsd(ctx.totalSavedCents)}
+- Mañana: tope de ${ctx.nextTarget ?? ctx.dailyTarget} cigarrillos, con una espera de ${formatInterval(ctx.nextIntervalMin ?? ctx.intervalMin)}
+
+REGLAS:
+- Resume cómo fue el día con las cifras reales, sin exagerar ni minimizar
+- Cierra con una frase de ánimo realista para mañana
+- Incluye el marcador ${NAME_MARKER} UNA vez
+${COMMON_RULES}`;
+
+    default: {
+      const situations: Record<'morning' | 'midday' | 'evening' | 'success' | 'struggle', string> = {
+        morning: 'acaba de empezar el día y está a punto de registrar su primer cigarrillo',
+        midday: 'está en la mitad del día controlando su consumo',
+        evening: 'casi termina el día y ha mantenido su meta',
+        success: 'acaba de esperar el tiempo completo antes de fumar (lo hizo con disciplina)',
+        struggle: 'fumó antes de que terminara su espera y necesita ánimo para no rendirse',
+      };
+      return `Eres un coach de salud empático y motivador especializado en ayudar a personas a dejar de fumar.
 Tu tarea es generar UN SOLO mensaje motivacional corto (máximo 2 oraciones, máximo 80 palabras) en español.
 
 CONTEXTO DEL USUARIO:
 - Nombre: escribe exactamente el marcador ${NAME_MARKER} (se reemplaza después por su nombre real)
 - Lleva ${ctx.daysInPlan} día(s) en el plan de reducción gradual
 - Hoy ha fumado ${ctx.cigarettesToday} de ${ctx.dailyTarget} cigarrillos permitidos
-- Ha ahorrado $${ctx.totalSavings.toFixed(2)} en total
+- Ha ahorrado ${formatUsd(ctx.totalSavedCents)} contra su hábito de antes
 - Progreso del plan: ${ctx.progressPercent}%
-- Situación actual: ${momentDescriptions[ctx.moment]}
+- Situación actual: ${situations[ctx.moment]}
 
 REGLAS DEL MENSAJE:
 - Habla directamente al usuario e incluye el marcador ${NAME_MARKER} UNA vez
@@ -169,19 +255,19 @@ REGLAS DEL MENSAJE:
 - Si la situación es de dificultad: valida su esfuerzo SIN juzgar el desliz, recuérdale que puede seguir
 - Si la situación es de éxito: celebra con energía genuina
 - NO uses frases hechas como "¡Tú puedes!" o "¡Sigue adelante!"
-- NO uses emojis
-- NO menciones medicamentos ni tratamientos médicos
 - Termina con una acción concreta pequeña (beber agua, respirar, dar un paseo corto)
-
-Responde SOLO con el mensaje, sin comillas, sin explicaciones adicionales.`;
+${COMMON_RULES}`;
+    }
+  }
 }
 
 // ── Mensajes locales (sin internet o sin clave) ──────────────
 
-function getFallbackMessage(ctx: MotivationContext): string {
-  const { userName, moment, daysInPlan, totalSavings } = ctx;
+export function getFallbackMessage(ctx: MotivationContext): string {
+  const { userName, moment, daysInPlan } = ctx;
+  const saved = formatUsd(ctx.totalSavedCents);
 
-  const messages: Record<MotivationContext['moment'], string[]> = {
+  const messages: Record<CoachMoment, string[]> = {
     morning: [
       `Buen día, ${userName}. Llevas ${daysInPlan} días construyendo un cambio real. Empieza con un vaso de agua antes de pensar en el primer cigarrillo.`,
       `${userName}, hoy es otro día donde puedes elegir diferente. Cada hora que esperas es una victoria concreta.`,
@@ -191,7 +277,7 @@ function getFallbackMessage(ctx: MotivationContext): string {
       `${userName}, la parte más difícil del día ya pasó. Bebe agua y sigue con tu ritmo.`,
     ],
     evening: [
-      `${userName}, casi llegas al final del día con tu meta. Has ahorrado $${totalSavings.toFixed(2)} en lo que llevas del plan. Cierra el día con una caminata corta.`,
+      `${userName}, casi llegas al final del día con tu meta. Llevas ${saved} ahorrados contra tu hábito de antes. Cierra el día con una caminata corta.`,
       `El día casi termina y lo manejaste bien, ${userName}. Mañana tu cuerpo lo agradecerá un poco más.`,
     ],
     success: [
@@ -200,7 +286,17 @@ function getFallbackMessage(ctx: MotivationContext): string {
     ],
     struggle: [
       `Un desliz no borra ${daysInPlan} días de esfuerzo, ${userName}. Lo que importa es lo que haces en los próximos 30 minutos. Respira, bebe agua.`,
-      `${userName}, los patrones se rompen con consistencia, no con perfección. Ya sabes cuándo fue difícil, úsalo para planear mejor la próxima vez.`,
+      `${userName}, los patrones se rompen con consistencia, no con perfección. Úsalo para planear mejor la próxima espera.`,
+    ],
+    over: [
+      `${userName}, hoy ya llevas ${ctx.cigarettesToday} y tu tope era ${ctx.dailyTarget}: ${ctx.overBy ?? Math.max(1, ctx.cigarettesToday - ctx.dailyTarget)} de más. Eso cuenta, pero no borra tu avance. Antes del próximo antojo, bebe agua y camina cinco minutos; mañana retomas el plan.`,
+      `Te pasaste del tope de hoy, ${userName}, y conviene decirlo claro: ${ctx.cigarettesToday} frente a ${ctx.dailyTarget}. Lo que decides en los próximos minutos pesa más que este cigarrillo. Respira hondo diez veces y sigue con el plan.`,
+    ],
+    calibrating: [
+      `Gracias por registrar tu consumo real, ${userName}. Hoy fueron ${ctx.cigarettesToday}, y tu punto de partida podría ser ${ctx.newBase ?? ctx.cigarettesToday} cigarrillos al día. El plan se ajusta desde ahí, sin regaños.`,
+    ],
+    daySummary: [
+      `Cerraste el día con ${ctx.cigarettesToday} de ${ctx.dailyTarget} cigarrillos, ${userName}. Ahorraste ${formatUsd(ctx.savedVsHabitCents ?? 0)} contra tu hábito de antes y ya llevas ${saved}. Mañana la espera será de ${formatInterval(ctx.nextIntervalMin ?? ctx.intervalMin)}: descansa bien.`,
     ],
   };
 

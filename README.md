@@ -3,9 +3,9 @@
 App para dejar de fumar de forma gradual, hecha con React + Vite + Tailwind y empaquetada
 como app Android con Capacitor.
 
-- **Plan gradual:** la meta diaria baja en línea recta hasta 0 en el plazo que elijas (1, 3, 6 o 12 meses).
-- **Temporizador:** cuenta atrás hasta el siguiente cigarrillo permitido y aviso del sistema cuando termina (también con la app cerrada).
-- **Ahorro:** se calcula según cuánto aguantas comparado con tu ritmo de antes.
+- **Plan gradual:** el tope diario baja en línea recta hasta 0 en el plazo que elijas (1, 3, 6 o 12 meses). Es un tope, no una cuota.
+- **Temporizador:** espera fija entre cigarrillos, contada desde el último cigarrillo real, y aviso del sistema cuando termina (también con la app cerrada).
+- **Ahorro real en dólares:** lo que no gastaste frente a tu meta y frente a tu hábito de antes.
 - **Cuenta en la nube:** Firebase Auth + Firestore, con caché en el teléfono (funciona sin internet y sincroniza después).
 - **Coach IA (opcional):** un mensaje corto con Gemini después de cada registro. Sin clave usa mensajes locales.
 
@@ -15,12 +15,16 @@ como app Android con Capacitor.
 index.html · package.json · capacitor.config.ts · vite.config.ts · tsconfig.json
 firestore.rules · firebase.json · .env.example
 android/                      proyecto Android (Capacitor)
+docs/                         NOTAS_v1.2.md (cómo quedó la v1.2), HANDOFF_APK.md (histórico v1.1) y PROMPT_PROYECTO_QA.md
 src/
 ├── main.tsx · App.tsx · index.css · types.ts
 ├── screens/   AuthScreen.tsx · Onboarding.tsx
+├── components/ ActionArea · SleepingView · Modals (pausa, "¿Te acabas de despertar?", batería) · CoachCard · ui
 ├── hooks/     useSmokeFree.ts (estado central) · useNow · useOnline · useTheme
 └── lib/
-    ├── plan.ts            lógica del plan: fechas locales, meta, intervalos, ahorro
+    ├── plan.ts            reglas del plan: meta, horas despierto, espera fija, ahorro, base
+    ├── cycle.ts           ciclo de día: Desperté → Me voy a dormir, sueño inferido, vista derivada
+    ├── format.ts          dólares, duraciones, intervalos
     ├── firebase.ts        Auth y Firestore
     ├── gemini.ts          Coach IA (el modelo se cambia desde .env)
     ├── notifications.ts   aviso de fin de espera
@@ -162,56 +166,76 @@ Con el teléfono conectado por USB, abre `chrome://inspect/#devices` en Chrome d
 
 ## 5. Lista de pruebas (QA) en el teléfono
 
-Para que el temporizador sea rápido en las pruebas, crea el plan con **Despertar una hora antes de ahora y Dormir dentro de 2 horas**:
-con 20 cigarrillos/día la espera entre cigarrillos queda en unos 6 minutos.
+El protocolo completo del ciclo de día (23 casos) está en el handoff del proyecto de QA, sección 16.3.
+Resumen de lo esencial de la v1.2:
 
 - [ ] Registrarse, cerrar la app por completo y volver a abrirla: sigues dentro de tu cuenta.
-- [ ] Onboarding: nombre vacío, 0 cigarrillos, precio 0 y horarios imposibles muestran un aviso claro.
-- [ ] *Desperté* pide permiso de notificaciones (Android 13 o superior) y empieza a contar.
-- [ ] *Primer cigarrillo* inicia la cuenta atrás; aparece el mensaje del Coach.
-- [ ] Con la app **cerrada**, llega el aviso cuando termina la espera (puede tardar unos minutos con ahorro de batería).
-- [ ] *No pude esperar* queda como "Adelantado" y la siguiente espera es más larga.
-- [ ] Al llegar a la meta del día, el botón cambia a "Fumé (fuera de la meta)".
-- [ ] *Deshacer último* borra el registro y devuelve el ahorro.
-- [ ] Modo avión: registra un cigarrillo, aparece "Sin conexión"; al volver internet se sincroniza (míralo en la consola de Firestore).
-- [ ] Cerrar y abrir la app con la cuenta de siempre: la cuenta atrás sigue donde debe (no se reinicia).
+- [ ] *Desperté* pide permiso de notificaciones (Android 13 o superior). Antes del primer cigarrillo **no** hay cuenta atrás ni aviso.
+- [ ] Meta 20 y 16 h despierto: primer cigarrillo a las 07:10 → el siguiente figura a las 07:58. Si esperas hasta las 08:30, el siguiente es a las 09:18.
+- [ ] Un cigarrillo antes de tiempo queda como **Adelantado / Fallo** y reinicia la espera.
+- [ ] Con la app **cerrada**, llega el aviso de fin de espera (puede tardar unos minutos con ahorro de batería: ver la tarjeta de ayuda).
+- [ ] Un cigarrillo a las 00:40 se suma al mismo día, sin pedir *Desperté*.
+- [ ] *Me voy a dormir* pide confirmación, muestra el resumen (fumados de permitidos, ahorro contra la meta y contra el hábito) y deja *Durmiendo* con la meta y la espera de mañana.
+- [ ] Con el último cigarrillo a las 22:30 y sin actividad, pasadas las 02:30 la app muestra el día cerrado y no envía avisos.
+- [ ] Registrar un cigarrillo con el día cerrado pregunta **¿Te acabas de despertar?** y respeta la respuesta.
+- [ ] Al llegar al tope, registrar otro abre la **pausa de 60 s** con el Coach; *Esperar* no registra; *Registrar de todos modos* guarda un "Fuera del tope".
+- [ ] Primera semana: si fumas más de lo declarado, esos cigarrillos salen como **Ajuste de hábito** (sin pausa ni regaño) y al cerrar el día se pregunta si tomas esa cifra como punto de partida.
+- [ ] *Deshacer último* borra el registro y devuelve los contadores del día (solo con el día abierto).
+- [ ] Con más de 5 registros, la lista de hoy se desplaza dentro de su recuadro, con barra vertical visible.
+- [ ] Modo avión: registra un cigarrillo, aparece "Sin conexión"; al volver internet se sincroniza.
 - [ ] Modo oscuro se conserva al reabrir.
-- [ ] Cambio de día: tras la madrugada (a la mitad de tu horario de sueño) el contador vuelve a 0 y pide *Desperté*.
-- [ ] Con clave de Gemini: mensajes distintos cada vez; sin clave: mensajes locales.
 
-Para repetir pruebas desde cero crea otra cuenta (por ejemplo `tucorreo+2@gmail.com`) o borra tu documento en Firestore ▸ `users`.
+Truco para probar los avisos rápido: crea una cuenta con **100 cigarrillos al día** (espera de unos 10 a 14 minutos).
+Para simular horas (medianoche, 4 h de inactividad) mueve el reloj del teléfono con la hora automática desactivada y vuélvela a activar al terminar.
+Para repetir pruebas desde cero crea otra cuenta (por ejemplo `tucorreo+2@gmail.com`).
 
 ## Cómo funciona el plan
 
-- **Día del plan:** usa la hora local del teléfono. El día cambia a la mitad de tu horario de sueño
-  (con 23:00–07:00, a las 03:00), no a medianoche; así no se reinicia si te acuestas tarde.
-- **Meta de hoy:** baja en línea recta desde tu consumo habitual hasta 0 al cumplirse el plazo (se redondea hacia arriba).
-- **Espera entre cigarrillos:** minutos que faltan para dormir ÷ (cigarrillos que te quedan + 1).
-  Si vas a tiempo equivale a repartir el día en partes iguales; si te adelantas o empiezas tarde, se reajusta sola.
-- **Ahorro por cigarrillo:** cuántos cigarrillos habrías fumado con tu ritmo de antes durante lo que aguantaste, menos el que fumaste, por el precio de un cigarrillo.
-- **Nada se guarda "a mano":** la cuenta atrás se reconstruye siempre desde los registros del día, por eso sobrevive a cerrar la app o cambiar de teléfono.
+- **El día lo define el *Desperté*:** empieza cuando pulsas *Desperté* y termina cuando pulsas *Me voy a dormir*.
+  No se parte a medianoche. Si no pulsas el botón, la app da el día por cerrado cuando ya cruzaste una medianoche
+  y pasaron al menos 4 horas sin actividad (o la espera del día + 1 h, si es mayor).
+  Un registro con el día cerrado pregunta **¿Te acabas de despertar?**, así un olvido o un falso positivo no daña los datos.
+- **Tope de hoy:** baja en línea recta desde tu punto de partida hasta 0 al cumplirse el plazo (se redondea hacia arriba).
+  Es un tope: si aguantas más, fumas menos y no pasa nada.
+- **Espera fija:** `horas despierto ÷ tope`, en minutos (con 16 h despierto y tope 20: 48 min). Es la misma durante todo el día
+  y se cuenta desde el cigarrillo **real**. No se acorta al acercarse la hora de dormir. Las horas despierto son
+  24 h menos tu sueño estimado: el promedio de tus últimas noches reales (cerradas con el botón; mínimo 3) o, si no hay,
+  lo que indicaste en el onboarding. Mínimo interno de 5 min.
+- **Cigarrillo adelantado:** queda marcado como fallo, pero reinicia la espera. Al llegar al tope, los siguientes quedan como
+  "Fuera del tope", con una **pausa de 60 s** y un mensaje firme del Coach. Nunca se bloquea el registro.
+- **Ahorro en dólares:** costo de un cigarrillo = precio de la caja ÷ cigarrillos de la caja. Cada día se calcula
+  *contra la meta* (`(tope − fumados) × costo`) y *contra tu hábito* (`(base − fumados) × costo`); el total suma el segundo
+  de los días cerrados. Durante el día se muestra como provisional.
+- **Primera semana:** durante tus primeros 7 días se contrasta lo que declaraste con lo que registras. Si fumas más, esos
+  cigarrillos salen como "Ajuste de hábito" (sin pausa ni regaño) y, al cerrar el día, la app pregunta si tomas esa cifra como
+  tu nuevo punto de partida. La base solo sube; las metas de días ya vividos no cambian.
+- **Nada se guarda "a mano":** el día abierto, el sueño inferido y la cuenta atrás se reconstruyen desde Firestore,
+  por eso sobreviven a cerrar la app o cambiar de teléfono.
 
 ### Datos en Firestore
 
 ```
-users/{uid}                  nombre, cigarettesPerDay, packPrice, cigarettesPerPack, sleepTime, wakeTime,
-                             monthsToQuit, planStartDate, totalSavings, wakeUp {dayKey, at}
-users/{uid}/logs/{id}        timestamp, dayKey, status (first | controlled | early | over), savings
+users/{uid}                 name, cigarettesPerDay, packPrice, cigarettesPerPack, sleepTime, wakeTime, monthsToQuit, planStartDate
+users/{uid}/days/{dayKey}   wakeUpAt, sleepAt?, smoked, earlyCount, overCount, calibratingCount, baseline, target,
+                            costPerCigCents, awakeMin, intervalMin, confirmedBase?, baseDeclined?
+users/{uid}/logs/{id}       timestamp, dayKey, status (first|controlled|early|over), calibrating
 ```
-Solo el dueño de la cuenta puede leer y escribir su información (`firestore.rules`).
-No hace falta crear índices en Firestore.
+`dayKey` es la fecha local del *Desperté* (`2026-12-07`, o `2026-12-07-2` si despiertas dos veces el mismo día).
+Cada día guarda una **instantánea** (base, tope, costo, horas despierto, espera): editar el plan después no reescribe la historia.
+Solo el dueño de la cuenta puede leer y escribir su información (`firestore.rules`). No hace falta crear índices.
+Los datos de las versiones 1.0 y 1.1 (campos `savings`, `totalSavings`, `wakeUp`) se ignoran: usa una cuenta nueva.
 
 ## Problemas comunes
 
 | Síntoma | Qué hacer |
 |---|---|
 | Pantalla "Falta configurar Firebase" | Crea el `.env` (paso 2) y vuelve a ejecutar `npm run cap:sync`. |
-| "Firestore no permite leer tus datos" | Publica las reglas de `firestore.rules` (paso 2.5). |
+| "Firestore no permite leer tus datos" o "rechazó el cambio" | Publica las reglas de `firestore.rules` (paso 2.5). La v1.2 añadió la subcolección `days`: hay que **volver a publicarlas**. |
 | Login: "no está activado en Firebase" | Activa Correo/contraseña en Authentication ▸ Método de acceso. |
 | Gradle: *Unsupported class file / Java version* | Selecciona JDK 17 como Gradle JDK (ver Requisitos). |
 | Gradle: *SDK location not found* | Abre `android/` una vez en Android Studio, o crea `android/local.properties` con `sdk.dir=C:\\Users\\TU_USUARIO\\AppData\\Local\\Android\\Sdk`. |
-| Estilos rotos en el teléfono | Actualiza *Android System WebView* y *Chrome* desde Play Store (Tailwind 4 necesita un WebView reciente). |
-| No llegan avisos | Permite las notificaciones de SmokeFree y quita la restricción de batería de la app; Android puede retrasar el aviso unos minutos. |
+| Estilos rotos en el teléfono, o un aviso amarillo de WebView | Actualiza *Android System WebView* y *Chrome* desde Play Store (Tailwind 4 necesita Chrome 111 o superior). |
+| No llegan avisos | Pulsa *Ver cómo* en la tarjeta de batería de la app (abre los ajustes de SmokeFree): batería *Sin restricciones*, inicio automático y notificaciones permitidas. Android puede retrasar el aviso unos minutos. En Xiaomi/HyperOS, revísalo de nuevo tras cada actualización del sistema. |
 | Cambié el `.env` y la app sigue igual | Ejecuta `npm run cap:sync` y reinstala el APK. |
 | Los mensajes del Coach siempre se parecen | Es el mensaje local: revisa la clave y el modelo en `chrome://inspect` (sección 3). |
 

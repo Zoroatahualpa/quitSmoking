@@ -1,250 +1,278 @@
 import { describe, expect, it } from 'vitest';
-import type { UserData } from '../types';
 import {
-  classifyCigarette, costPerCigarette, dailyTargetFor, dayKeyAt, dayWindow, daysBetween,
-  formatDayKey, nextAllowedAt, parseHHMM, planProgressPercent, savingsForGap, scheduleError,
-  scheduleOf, totalPlanDays,
+  addDaysToKey, awakeMinFor, classifyCigarette, costPerCigaretteCents, dailyTargetFor, dayKeyDate,
+  daySavings, daysBetween, effectiveBase, estimateSleepMin, formatDayKey, inferenceThresholdMin,
+  intervalMinFor, nextCigaretteAt, nightsFromDays, notificationAt, parseDayKey, parseHHMM,
+  planProgressPercent, profileSleepMin, savingsCents, scheduleError, totalPlanDays, uniqueDayKey,
 } from './plan';
+import { formatDuration, formatInterval, formatUsd } from './format';
 
 /** Instante en HORA LOCAL (las pruebas valen en cualquier zona horaria). */
-const at = (y: number, m: number, d: number, h = 0, min = 0) =>
-  new Date(y, m - 1, d, h, min).getTime();
+const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const MIN = 60_000;
+const H = 960; // 16 h despierto (8 h de sueño)
 
-const user: UserData = {
-  name: 'Ana',
-  cigarettesPerDay: 20,
-  packPrice: 5,
-  cigarettesPerPack: 20,
-  sleepTime: '23:00',
-  wakeTime: '07:00',
-  monthsToQuit: 1,
-};
-
-describe('parseHHMM', () => {
-  it('lee horas válidas', () => {
+describe('horarios del onboarding', () => {
+  it('parseHHMM', () => {
     expect(parseHHMM('07:00')).toBe(420);
     expect(parseHHMM('23:59')).toBe(1439);
     expect(parseHHMM('7:05')).toBe(425);
     expect(parseHHMM('07:00:30')).toBe(420);
+    for (const bad of ['', '24:00', '12:60', 'abc']) expect(parseHHMM(bad)).toBeNaN();
   });
-  it('rechaza lo inválido', () => {
-    expect(parseHHMM('')).toBeNaN();
-    expect(parseHHMM('24:00')).toBeNaN();
-    expect(parseHHMM('12:60')).toBeNaN();
-    expect(parseHHMM('abc')).toBeNaN();
+  it('profileSleepMin: lo que la persona dice dormir', () => {
+    expect(profileSleepMin({ sleepTime: '23:00', wakeTime: '07:00' })).toBe(480);
+    expect(profileSleepMin({ sleepTime: '01:00', wakeTime: '07:00' })).toBe(360);
+    expect(profileSleepMin({ sleepTime: '07:00', wakeTime: '07:00' })).toBe(480);
+    expect(profileSleepMin({ sleepTime: 'x', wakeTime: 'y' })).toBe(480);
   });
-});
-
-describe('scheduleOf', () => {
-  it('23:00 → 07:00: 16 h despierto y el día cambia a medianoche', () => {
-    const s = scheduleOf(user);
-    expect(s.activeMin).toBe(960);
-    expect(s.sleepWindowMin).toBe(480);
-    expect(s.rolloverMin).toBe(0);
-  });
-  it('si duermes antes de medianoche o justo a medianoche, el día cambia a medianoche', () => {
-    expect(scheduleOf({ sleepTime: '20:00', wakeTime: '04:00' }).rolloverMin).toBe(0);
-    expect(scheduleOf({ sleepTime: '00:00', wakeTime: '08:00' }).rolloverMin).toBe(0);
-  });
-  it('noctámbulo 02:00 → 10:00: a medianoche sigue despierto, el día cambia a mitad del sueño (06:00)', () => {
-    const s = scheduleOf({ sleepTime: '02:00', wakeTime: '10:00' });
-    expect(s.activeMin).toBe(960);
-    expect(s.rolloverMin).toBe(360);
-    expect(scheduleOf({ sleepTime: '00:30', wakeTime: '08:30' }).rolloverMin).toBe(270);
-  });
-  it('turno de noche 09:00 → 17:00: cambia a mitad del sueño (13:00)', () => {
-    expect(scheduleOf({ sleepTime: '09:00', wakeTime: '17:00' }).rolloverMin).toBe(780);
-  });
-  it('horarios iguales se corrigen a 8 h de sueño', () => {
-    const s = scheduleOf({ sleepTime: '07:00', wakeTime: '07:00' });
-    expect(s.sleepWindowMin).toBe(480);
-  });
-  it('valores inválidos usan 07:00 / 23:00', () => {
-    const s = scheduleOf({ sleepTime: 'x', wakeTime: 'y' });
-    expect(s.wakeMin).toBe(420);
-    expect(s.sleepMin).toBe(1380);
-  });
-});
-
-describe('scheduleError', () => {
-  it('acepta un horario normal', () => {
+  it('scheduleError', () => {
     expect(scheduleError('07:00', '23:00')).toBeNull();
     expect(scheduleError('10:00', '02:00')).toBeNull();
-  });
-  it('rechaza horarios imposibles', () => {
     expect(scheduleError('07:00', '07:00')).not.toBeNull();
-    expect(scheduleError('07:00', '06:30')).not.toBeNull(); // 30 min de sueño
-    expect(scheduleError('07:00', '08:00')).not.toBeNull(); // solo 1 h despierto
+    expect(scheduleError('07:00', '06:30')).not.toBeNull();
+    expect(scheduleError('07:00', '08:00')).not.toBeNull();
     expect(scheduleError('', '23:00')).not.toBeNull();
   });
 });
 
-describe('dayKeyAt con el horario normal (cambia a medianoche)', () => {
-  const rollover = scheduleOf(user).rolloverMin;
-  it('a las 00:50 ya es otro día: la cuenta de cigarrillos empieza de cero', () => {
-    expect(dayKeyAt(at(2026, 12, 5, 23, 59), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 6, 0, 0), rollover)).toBe('2026-12-06');
-    expect(dayKeyAt(at(2026, 12, 6, 0, 50), rollover)).toBe('2026-12-06');
-  });
-  it('la tarde y la noche no cambian de día (el bug de UTC lo cambiaba a las 19-21 h)', () => {
-    expect(dayKeyAt(at(2026, 12, 5, 19, 30), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 5, 21, 30), rollover)).toBe('2026-12-05');
-  });
-});
-
-describe('dayKeyAt con corte a las 03:00 (quien se duerme pasada la medianoche)', () => {
-  const rollover = 180; // 03:00
-  it('la noche NO cambia de día (el bug de UTC lo cambiaba a las 19-21 h)', () => {
-    expect(dayKeyAt(at(2026, 12, 5, 19, 30), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 5, 21, 30), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 5, 23, 59), rollover)).toBe('2026-12-05');
-  });
-  it('después de medianoche sigue siendo el mismo día hasta la hora de corte', () => {
-    expect(dayKeyAt(at(2026, 12, 6, 0, 30), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 6, 2, 59), rollover)).toBe('2026-12-05');
-    expect(dayKeyAt(at(2026, 12, 6, 3, 0), rollover)).toBe('2026-12-06');
-  });
-  it('cruza fin de mes y de año', () => {
-    expect(dayKeyAt(at(2026, 12, 1, 1, 0), rollover)).toBe('2026-11-30');
-    expect(dayKeyAt(at(2027, 1, 1, 0, 30), rollover)).toBe('2026-12-31');
-    expect(dayKeyAt(at(2028, 3, 1, 1, 0), rollover)).toBe('2028-02-29'); // bisiesto
-  });
+describe('claves de día (fecha LOCAL)', () => {
   it('formatDayKey usa el calendario local', () => {
     expect(formatDayKey(new Date(2026, 0, 9, 23, 59))).toBe('2026-01-09');
   });
-});
-
-describe('daysBetween', () => {
-  it('cuenta días de calendario', () => {
-    expect(daysBetween('2026-12-05', '2026-12-05')).toBe(0);
+  it('acepta el sufijo de día repetido', () => {
+    expect(parseDayKey('2026-12-07-2')).toEqual({ y: 2026, m: 12, d: 7 });
+    expect(dayKeyDate('2026-12-07-3')).toBe('2026-12-07');
+    expect(parseDayKey('hola')).toBeNull();
+  });
+  it('daysBetween no se afecta por el horario de verano', () => {
     expect(daysBetween('2026-12-05', '2026-12-06')).toBe(1);
-    expect(daysBetween('2026-11-30', '2026-12-02')).toBe(2);
     expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
-  });
-  it('no se afecta por el cambio de horario de verano', () => {
     expect(daysBetween('2027-03-13', '2027-03-15')).toBe(2);
-    expect(daysBetween('2026-10-24', '2026-11-02')).toBe(9);
-  });
-  it('claves inválidas dan 0', () => {
+    expect(daysBetween('2026-12-05', '2026-12-07-2')).toBe(2);
     expect(daysBetween('x', '2026-12-05')).toBe(0);
   });
-});
-
-describe('dayWindow', () => {
-  it('despertar y dormir el mismo día calendario', () => {
-    const w = dayWindow('2026-12-05', scheduleOf(user));
-    expect(w.wakeAt).toBe(at(2026, 12, 5, 7, 0));
-    expect(w.sleepAt).toBe(at(2026, 12, 5, 23, 0));
+  it('addDaysToKey cruza mes y año', () => {
+    expect(addDaysToKey('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDaysToKey('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addDaysToKey('2026-03-01', -1)).toBe('2026-02-28');
   });
-  it('si duermes pasada la medianoche, dormir cae al día siguiente', () => {
-    const w = dayWindow('2026-12-05', scheduleOf({ sleepTime: '02:00', wakeTime: '10:00' }));
-    expect(w.wakeAt).toBe(at(2026, 12, 5, 10, 0));
-    expect(w.sleepAt).toBe(at(2026, 12, 6, 2, 0));
+  it('uniqueDayKey: la fecha local del Desperté, con sufijo si ya existe', () => {
+    expect(uniqueDayKey(at(2026, 12, 7, 0, 30), [])).toBe('2026-12-07');
+    expect(uniqueDayKey(at(2026, 12, 7, 8, 0), ['2026-12-07'])).toBe('2026-12-07-2');
+    expect(uniqueDayKey(at(2026, 12, 7, 9, 0), ['2026-12-07', '2026-12-07-2'])).toBe('2026-12-07-3');
+    expect(uniqueDayKey(at(2026, 12, 7, 23, 59), ['2026-12-06'])).toBe('2026-12-07');
   });
 });
 
-describe('dailyTargetFor', () => {
-  const start = '2026-12-01';
-  const day = (n: number) => formatDayKey(new Date(2026, 11, 1 + n));
-  it('empieza en el consumo habitual y termina en 0 al cumplirse el plazo', () => {
-    expect(dailyTargetFor(user, start, day(0))).toBe(20);
-    expect(dailyTargetFor(user, start, day(15))).toBe(10);
-    expect(dailyTargetFor(user, start, day(29))).toBe(1);
-    expect(dailyTargetFor(user, start, day(30))).toBe(0);
-    expect(dailyTargetFor(user, start, day(200))).toBe(0);
+describe('dailyTargetFor (tope, no cuota)', () => {
+  const u = { cigarettesPerDay: 20, monthsToQuit: 1 };
+  const day = (n: number) => formatDayKey(new Date(2026, 11, 5 + n));
+  const start = '2026-12-05';
+  it('baja en línea recta y termina en 0 al cumplirse el plazo', () => {
+    expect(dailyTargetFor(u, start, day(0))).toBe(20);
+    expect(dailyTargetFor(u, start, day(15))).toBe(10);
+    expect(dailyTargetFor(u, start, day(29))).toBe(1);
+    expect(dailyTargetFor(u, start, day(30))).toBe(0);
+    expect(dailyTargetFor(u, start, day(200))).toBe(0);
   });
-  it('nunca sube y nunca llega a 0 antes de tiempo', () => {
+  it('nunca sube y no llega a 0 antes de tiempo', () => {
     let prev = Infinity;
     for (let n = 0; n < 30; n++) {
-      const t = dailyTargetFor(user, start, day(n));
+      const t = dailyTargetFor(u, start, day(n));
       expect(t).toBeLessThanOrEqual(prev);
       expect(t).toBeGreaterThanOrEqual(1);
       prev = t;
     }
   });
-  it('un día anterior al inicio cuenta como día 0', () => {
-    expect(dailyTargetFor(user, start, '2026-11-20')).toBe(20);
+  it('entiende un día repetido (-2) y un día anterior al inicio', () => {
+    expect(dailyTargetFor(u, start, '2026-12-08-2')).toBe(dailyTargetFor(u, start, '2026-12-08'));
+    expect(dailyTargetFor(u, start, '2026-11-20')).toBe(20);
   });
-  it('totalPlanDays y progreso', () => {
+  it('con una base más alta: ceil(22 × (1 − 10 ÷ 90)) = 20', () => {
+    expect(dailyTargetFor({ cigarettesPerDay: 22, monthsToQuit: 3 }, start, day(10))).toBe(20);
+  });
+  it('progreso del plan', () => {
     expect(totalPlanDays(3)).toBe(90);
     expect(planProgressPercent(start, day(15), 1)).toBe(50);
     expect(planProgressPercent(start, day(400), 1)).toBe(100);
   });
 });
 
-describe('nextAllowedAt', () => {
-  const sched = scheduleOf(user);
-  const sleepAt = at(2026, 12, 5, 23, 0);
-  const wakeAt = at(2026, 12, 5, 7, 0);
+describe('espera fija: I = ceil(horas despierto ÷ tope)', () => {
+  it('tabla de la sección 15.4 (16 h despierto)', () => {
+    const table: Array<[number, number]> = [
+      [20, 48], [19, 51], [18, 54], [15, 64], [12, 80], [10, 96], [8, 120], [5, 192], [3, 320], [2, 480], [1, 960],
+    ];
+    for (const [target, expected] of table) expect(intervalMinFor(H, target)).toBe(expected);
+  });
+  it('según las horas de sueño (H = 24 h − sueño)', () => {
+    const sleeps: Array<[number, number, number]> = [
+      [8, 48, 64], [7, 51, 68], [6, 54, 72], [5, 57, 76], [4, 60, 80],
+    ];
+    for (const [sleepH, t20, t15] of sleeps) {
+      const awake = awakeMinFor(sleepH * 60);
+      expect(intervalMinFor(awake, 20)).toBe(t20);
+      expect(intervalMinFor(awake, 15)).toBe(t15);
+    }
+  });
+  it('meta 0 no divide por cero; el piso mínimo es 5 min', () => {
+    expect(intervalMinFor(H, 0)).toBe(0);
+    expect(intervalMinFor(H, -3)).toBe(0);
+    expect(intervalMinFor(H, 1000)).toBe(5);
+    expect(intervalMinFor(H, 192)).toBe(5);
+  });
+  it('es constante: no depende de cuántos cigarrillos quedan', () => {
+    expect(intervalMinFor(H, 10)).toBe(intervalMinFor(H, 10));
+  });
+});
 
-  it('yendo a tiempo equivale a repartir el día en partes iguales', () => {
-    // meta 10, primer cigarrillo al despertar → 960/10 = 96 min
-    const first = nextAllowedAt({ lastLogAt: wakeAt, smokedToday: 1, target: 10, sleepAt, activeMin: sched.activeMin });
-    expect(first).toBe(wakeAt + 96 * MIN);
-    // segundo cigarrillo justo cuando toca → el intervalo sigue siendo 96
-    const second = nextAllowedAt({ lastLogAt: first!, smokedToday: 2, target: 10, sleepAt, activeMin: sched.activeMin });
-    expect(second).toBe(first! + 96 * MIN);
+describe('sueño estimado', () => {
+  const profile = { sleepTime: '23:00', wakeTime: '07:00' };
+  /** Días con el sueño dado: 3 noches de `sleepH` horas cerradas con el botón. */
+  const withNights = (nights: Array<number | null>) => {
+    const days = [{ wakeUpAt: at(2026, 12, 1, 7), sleepAt: null as number | null }];
+    nights.forEach((n, i) => {
+      const prev = days[days.length - 1];
+      prev.sleepAt = n === null ? null : at(2026, 12, 2 + i, 7) - n * 60 * MIN;
+      days.push({ wakeUpAt: at(2026, 12, 2 + i, 7), sleepAt: null });
+    });
+    return days;
+  };
+  it('con menos de 3 noches usa el sueño del perfil', () => {
+    expect(estimateSleepMin(profile, withNights([6, 6]))).toBe(480);
+    expect(estimateSleepMin(profile, [])).toBe(480);
   });
-  it('si empiezas tarde, reparte lo que queda del día', () => {
-    const late = at(2026, 12, 5, 10, 0); // 780 min hasta dormir
-    const next = nextAllowedAt({ lastLogAt: late, smokedToday: 1, target: 10, sleepAt, activeMin: sched.activeMin });
-    expect(next).toBe(late + 78 * MIN);
+  it('con 3 o más noches con botón, usa el promedio real', () => {
+    expect(estimateSleepMin(profile, withNights([6, 6, 6]))).toBe(360);
+    expect(estimateSleepMin(profile, withNights([6, 7, 8]))).toBe(420);
   });
-  it('si te adelantas, la siguiente espera es más larga', () => {
-    const early = wakeAt + 30 * MIN; // fumó 2.º a los 30 min en vez de a los 96
-    const next = nextAllowedAt({ lastLogAt: early, smokedToday: 2, target: 10, sleepAt, activeMin: sched.activeMin });
-    expect((next! - early) / MIN).toBeGreaterThan(96);
+  it('las noches sin botón (inferidas) se ignoran', () => {
+    expect(nightsFromDays(withNights([6, null, 6, null, 6]))).toEqual([360, 360, 360]);
+    expect(estimateSleepMin(profile, withNights([6, null, 6]))).toBe(480); // solo 2 válidas
   });
-  it('sin cigarrillos restantes devuelve null', () => {
-    expect(nextAllowedAt({ lastLogAt: wakeAt, smokedToday: 10, target: 10, sleepAt, activeMin: 960 })).toBeNull();
-    expect(nextAllowedAt({ lastLogAt: wakeAt, smokedToday: 3, target: 0, sleepAt, activeMin: 960 })).toBeNull();
+  it('descarta noches raras fuera de 3 a 12 h y solo mira las últimas 7', () => {
+    expect(nightsFromDays(withNights([2, 20, 6, 6, 6]))).toEqual([360, 360, 360]);
+    const many = withNights([4, 4, 4, 4, 9, 9, 9, 9, 9, 9, 9]);
+    expect(estimateSleepMin(profile, many)).toBe(540); // solo las últimas 7 (todas de 9 h)
   });
-  it('pasada la hora de dormir usa el intervalo nominal', () => {
-    const night = at(2026, 12, 5, 23, 30);
-    const next = nextAllowedAt({ lastLogAt: night, smokedToday: 5, target: 10, sleepAt, activeMin: 960 });
-    expect(next).toBe(night + 96 * MIN);
+  it('el resultado queda entre 3 y 12 h', () => {
+    expect(estimateSleepMin({ sleepTime: '03:00', wakeTime: '04:00' }, [])).toBe(180);
+    expect(estimateSleepMin({ sleepTime: '04:00', wakeTime: '23:00' }, [])).toBe(720);
   });
-  it('respeta el intervalo mínimo', () => {
-    const nearBed = sleepAt - 1 * MIN;
-    const next = nextAllowedAt({ lastLogAt: nearBed, smokedToday: 1, target: 50, sleepAt, activeMin: 960 });
-    expect(next).toBe(nearBed + 5 * MIN);
+});
+
+describe('próximo cigarrillo: último REAL + espera', () => {
+  const I = 48;
+  it('cuenta desde el cigarrillo real, no desde la hora que tocaba', () => {
+    const first = at(2026, 12, 7, 7, 10);
+    expect(nextCigaretteAt({ lastLogAt: first, smoked: 1, target: 20, intervalMin: I })).toBe(at(2026, 12, 7, 7, 58));
+    const second = at(2026, 12, 7, 8, 30); // esperó de más
+    expect(nextCigaretteAt({ lastLogAt: second, smoked: 2, target: 20, intervalMin: I })).toBe(at(2026, 12, 7, 9, 18));
+  });
+  it('no depende de cuántos quedan ni de la hora', () => {
+    const t = at(2026, 12, 7, 22, 40);
+    const a = nextCigaretteAt({ lastLogAt: t, smoked: 5, target: 20, intervalMin: I });
+    const b = nextCigaretteAt({ lastLogAt: t, smoked: 19, target: 20, intervalMin: I });
+    expect(a).toBe(b);
+  });
+  it('sin cigarrillos aún, sin tope o sin espera: no hay cuenta', () => {
+    expect(nextCigaretteAt({ lastLogAt: null, smoked: 0, target: 20, intervalMin: I })).toBeNull();
+    expect(nextCigaretteAt({ lastLogAt: 1, smoked: 20, target: 20, intervalMin: I })).toBeNull();
+    expect(nextCigaretteAt({ lastLogAt: 1, smoked: 3, target: 0, intervalMin: 0 })).toBeNull();
+  });
+  it('aviso: solo si queda cupo y cae antes de la hora esperada de dormir', () => {
+    const now = at(2026, 12, 7, 20, 0);
+    const sleep = at(2026, 12, 7, 23, 0);
+    expect(notificationAt({ nextAt: at(2026, 12, 7, 21, 0), expectedSleepAt: sleep, now })).toBe(at(2026, 12, 7, 21, 0));
+    expect(notificationAt({ nextAt: at(2026, 12, 7, 23, 30), expectedSleepAt: sleep, now })).toBeNull();
+    expect(notificationAt({ nextAt: at(2026, 12, 7, 19, 0), expectedSleepAt: sleep, now })).toBeNull();
+    expect(notificationAt({ nextAt: null, expectedSleepAt: sleep, now })).toBeNull();
   });
 });
 
 describe('classifyCigarette', () => {
-  const now = 1_000_000;
-  it('primero, controlado, adelantado y fuera de meta', () => {
-    expect(classifyCigarette({ smokedBefore: 0, target: 5, now, nextAllowed: null })).toBe('first');
-    expect(classifyCigarette({ smokedBefore: 2, target: 5, now, nextAllowed: now - 1 })).toBe('controlled');
-    expect(classifyCigarette({ smokedBefore: 2, target: 5, now, nextAllowed: now + 1 })).toBe('early');
-    expect(classifyCigarette({ smokedBefore: 5, target: 5, now, nextAllowed: null })).toBe('over');
-    expect(classifyCigarette({ smokedBefore: 0, target: 0, now, nextAllowed: null })).toBe('over');
+  const base = { target: 10, baseline: 20, inAdjustment: false, now: 1_000_000, nextAt: null as number | null };
+  it('primero, controlado, adelantado', () => {
+    expect(classifyCigarette({ ...base, smokedBefore: 0 }).status).toBe('first');
+    expect(classifyCigarette({ ...base, smokedBefore: 3, nextAt: base.now - 1 }).status).toBe('controlled');
+    expect(classifyCigarette({ ...base, smokedBefore: 3, nextAt: base.now + 1 }).status).toBe('early');
+  });
+  it('sobre el tope: over con pausa', () => {
+    expect(classifyCigarette({ ...base, smokedBefore: 10 })).toEqual({ status: 'over', calibrating: false, needsPause: true });
+    expect(classifyCigarette({ ...base, smokedBefore: 0, target: 0 })).toEqual({ status: 'over', calibrating: false, needsPause: true });
+  });
+  it('sobre la base en la ventana inicial: over de ajuste, sin pausa', () => {
+    const c = classifyCigarette({ ...base, target: 20, smokedBefore: 20, inAdjustment: true });
+    expect(c).toEqual({ status: 'over', calibrating: true, needsPause: false });
+  });
+  it('por encima del tope pero por debajo de la base: over normal, con pausa', () => {
+    const c = classifyCigarette({ ...base, smokedBefore: 12, inAdjustment: true });
+    expect(c).toEqual({ status: 'over', calibrating: false, needsPause: true });
+  });
+  it('fuera de la ventana inicial, superar la base es un over normal', () => {
+    const c = classifyCigarette({ ...base, target: 20, smokedBefore: 22, inAdjustment: false });
+    expect(c).toEqual({ status: 'over', calibrating: false, needsPause: true });
   });
 });
 
-describe('ahorro', () => {
-  it('cuesta 0.25 por cigarrillo (paquete de 20 a 5)', () => {
-    expect(costPerCigarette(user)).toBe(0.25);
+describe('sueño inferido: umbral', () => {
+  it('max(4 h, espera + 1 h)', () => {
+    expect(inferenceThresholdMin(48)).toBe(240);
+    expect(inferenceThresholdMin(120)).toBe(240);
+    expect(inferenceThresholdMin(320)).toBe(380); // meta 3: espera 5 h 20
+    expect(inferenceThresholdMin(960)).toBe(1020);
   });
-  it('no ahorras si esperas lo mismo que antes o menos', () => {
-    // hábito: 960 min / 20 = 48 min entre cigarrillos
-    expect(savingsForGap(user, 0)).toBe(0);
-    expect(savingsForGap(user, 20)).toBe(0);
-    expect(savingsForGap(user, 48)).toBe(0);
+});
+
+describe('ahorro real en centavos', () => {
+  it('costo por cigarrillo = caja ÷ cigarrillos de la caja', () => {
+    expect(costPerCigaretteCents({ packPrice: 10, cigarettesPerPack: 20 })).toBe(50);
+    expect(costPerCigaretteCents({ packPrice: 5.5, cigarettesPerPack: 20 })).toBe(27.5);
+    expect(costPerCigaretteCents({ packPrice: 5, cigarettesPerPack: 0 })).toBe(0);
   });
-  it('esperar el doble que antes evita un cigarrillo', () => {
-    expect(savingsForGap(user, 96)).toBe(0.25);
-    expect(savingsForGap(user, 144)).toBe(0.5);
+  it('tabla de la sección 15.5 (caja de US$10 con 20, base 20, meta 18)', () => {
+    const d = { baseline: 20, target: 18, costPerCigCents: 50 };
+    expect(daySavings(d, 15)).toEqual({ vsTargetCents: 150, vsHabitCents: 250 }); // A
+    expect(daySavings(d, 18)).toEqual({ vsTargetCents: 0, vsHabitCents: 100 }); // B
+    expect(daySavings(d, 19)).toEqual({ vsTargetCents: 0, vsHabitCents: 50 }); // C
+    expect(daySavings(d, 21)).toEqual({ vsTargetCents: 0, vsHabitCents: 0 }); // D
   });
-  it('un día completo siguiendo la meta de 10 ahorra (20-10) × costo menos el primero', () => {
-    // 1.º al despertar (0), luego 9 esperas de 96 min = 9 × 0.25
-    let total = savingsForGap(user, 0);
-    for (let i = 0; i < 9; i++) total += savingsForGap(user, 96);
-    expect(total).toBeCloseTo(2.25, 6);
+  it('un día con Desperté y 0 cigarrillos ahorra toda la base; nunca es negativo', () => {
+    expect(daySavings({ baseline: 20, target: 0, costPerCigCents: 50 }, 0)).toEqual({ vsTargetCents: 0, vsHabitCents: 1000 });
+    expect(savingsCents(-4, 50)).toBe(0);
   });
-  it('datos raros no rompen', () => {
-    expect(savingsForGap({ ...user, cigarettesPerDay: 0 }, 100)).toBe(0);
-    expect(costPerCigarette({ packPrice: 5, cigarettesPerPack: 0 })).toBe(0);
+  it('siempre devuelve centavos enteros', () => {
+    expect(Number.isInteger(savingsCents(3, 27.5))).toBe(true);
+    expect(savingsCents(3, 27.5)).toBe(83);
+  });
+  it('formato en dólares', () => {
+    expect(formatUsd(150)).toBe('$1.50');
+    expect(formatUsd(0)).toBe('$0.00');
+    expect(formatUsd(123456)).toBe('$1,234.56');
+  });
+});
+
+describe('base efectiva (solo sube, solo en la ventana inicial)', () => {
+  const day = (confirmedBase: number | null) => ({ confirmedBase });
+  it('toma la mayor base confirmada', () => {
+    expect(effectiveBase(20, [day(null), day(22), day(21)])).toBe(22);
+  });
+  it('nunca baja de la declarada', () => {
+    expect(effectiveBase(20, [day(15)])).toBe(20);
+  });
+  it('confirmaciones después de los primeros 7 días no cuentan', () => {
+    const days = Array.from({ length: 8 }, (_, i) => day(i === 7 ? 30 : null));
+    expect(effectiveBase(20, days)).toBe(20);
+  });
+});
+
+describe('formatos', () => {
+  it('formatInterval y formatDuration', () => {
+    expect(formatInterval(48)).toBe('48 min');
+    expect(formatInterval(320)).toBe('5 h 20 min');
+    expect(formatInterval(480)).toBe('8 h');
+    expect(formatDuration(3_725_000)).toBe('1:02:05');
+    expect(formatDuration(65_000)).toBe('01:05');
   });
 });

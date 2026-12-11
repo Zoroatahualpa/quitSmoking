@@ -199,7 +199,7 @@ export default function Onboarding({ theme, defaultName, onComplete }: Props) {
             <motion.div key="s3" {...slide}>
               <div>
                 <h2 className={title}>Tus horarios</h2>
-                <p className={subtitle}>Para calcular los intervalos correctamente.</p>
+                <p className={subtitle}>Para estimar cuántas horas duermes. Después la app aprende de tus noches reales.</p>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
@@ -257,6 +257,10 @@ export default function Onboarding({ theme, defaultName, onComplete }: Props) {
                 </p>
                 <p className={`text-xs mt-1 ${isDark ? 'text-emerald-500' : 'text-emerald-600'}`}>
                   De {form.perDay || '?'} cig/día a 0 en {form.months} {form.months > 1 ? 'meses' : 'mes'}.
+                </p>
+                <p className={`text-xs mt-2 ${isDark ? 'text-emerald-500' : 'text-emerald-600'}`}>
+                  Durante tus primeros 7 días registramos tu consumo real. Si fumas más de lo que indicaste,
+                  ajustamos tu plan desde ahí, sin regaños.
                 </p>
               </div>
             </motion.div>
