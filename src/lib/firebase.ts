@@ -286,3 +286,24 @@ export async function answerBase(
     accepted ? { confirmedBase: base } : { baseDeclined: true },
   );
 }
+
+/**
+ * Cambia el plazo y/o el día del plan (la fecha de inicio). Si hay un día abierto, su tope y su espera
+ * se recalculan en el mismo paso; los días ya cerrados no se tocan (conservan su instantánea).
+ */
+export async function updatePlan(
+  uid: string,
+  plan: { monthsToQuit: number; planStartDate: string },
+  openDay?: { dayKey: string; target: number; intervalMin: number },
+): Promise<void> {
+  const { db } = services();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', uid), { monthsToQuit: plan.monthsToQuit, planStartDate: plan.planStartDate });
+  if (openDay) {
+    batch.update(doc(db, 'users', uid, 'days', openDay.dayKey), {
+      target: openDay.target,
+      intervalMin: openDay.intervalMin,
+    });
+  }
+  await batch.commit();
+}

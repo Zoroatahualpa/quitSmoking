@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 
 import {
-  addLog, answerBase as saveBaseAnswer, closeDay, createProfile, deleteLog, startDay,
+  addLog, answerBase as saveBaseAnswer, closeDay, createProfile, deleteLog, startDay, updatePlan,
   watchDays, watchLogs, watchProfile,
 } from '../lib/firebase';
 import type { NewLog } from '../lib/firebase';
@@ -19,7 +19,10 @@ import type { CoachMoment, MotivationContext } from '../lib/gemini';
 import {
   cancelTimerNotification, requestNotificationPermission, scheduleTimerNotification,
 } from '../lib/notifications';
-import { COACH_MIN_GAP_MS, localDateKey, planDayIndex, planProgressPercent } from '../lib/plan';
+import {
+  COACH_MIN_GAP_MS, dailyTargetFor, intervalMinFor, localDateKey, planDayIndex, planProgressPercent,
+  planStartForDay,
+} from '../lib/plan';
 import { useNow } from './useNow';
 import type { CigaretteLog, DaySummary, Profile, UserData } from '../types';
 
@@ -225,6 +228,32 @@ export function useSmokeFree(user: User) {
     }
   };
 
+  /**
+   * Edita el plan: plazo (en meses) y día del plan en el que estás (1 = el primero).
+   * Con un día abierto, su tope y su espera cambian desde ahora; con el día cerrado, rige desde el próximo Desperté.
+   * Nunca lanza: si falla, muestra un aviso.
+   */
+  const savePlan = async (monthsToQuit: number, planDay: number): Promise<void> => {
+    if (!profile || !cycle) return;
+    const open = cycle.phase === 'awake' ? cycle.latest : null;
+    const refDayKey = open ? open.day.dayKey : cycle.preview.dateKey;
+    const planStartDate = planStartForDay(refDayKey, planDay);
+    let openDay: { dayKey: string; target: number; intervalMin: number } | undefined;
+    if (open) {
+      const target = dailyTargetFor(
+        { cigarettesPerDay: open.day.baseline, monthsToQuit },
+        planStartDate,
+        open.day.dayKey,
+      );
+      openDay = { dayKey: open.day.dayKey, target, intervalMin: intervalMinFor(open.day.awakeMin, target) };
+    }
+    try {
+      await updatePlan(uid, { monthsToQuit, planStartDate }, openDay);
+    } catch (error) {
+      setNotice(describeWriteError(error, 'No se pudo guardar el plan'));
+    }
+  };
+
   /** "Desperté": abre un día nuevo (cierra el anterior si seguía abierto). */
   const wakeUp = () => {
     if (!profile || !days) return;
@@ -390,6 +419,7 @@ export function useSmokeFree(user: User) {
     wakeQuestion,
     dismissWakeQuestion: () => setWakeQuestion(false),
     saveProfile,
+    savePlan,
     wakeUp,
     goToSleep,
     smoke,

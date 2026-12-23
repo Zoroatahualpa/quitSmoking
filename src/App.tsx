@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Wallet, TrendingDown, Clock, Moon, Sun, CheckCircle2, AlertCircle,
-  LogOut, Target, WifiOff, Undo2, X, Sprout,
+  LogOut, Target, WifiOff, Undo2, X, Sprout, SlidersHorizontal,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -18,9 +18,10 @@ import AuthScreen from './screens/AuthScreen';
 import Onboarding from './screens/Onboarding';
 import { ActionArea } from './components/ActionArea';
 import { CoachCard } from './components/CoachCard';
+import { EditPlanModal } from './components/EditPlanModal';
 import { BatteryTip, PauseModal, WakeQuestionModal } from './components/Modals';
 import { SleepingView } from './components/SleepingView';
-import { InfoCard, MessageScreen, PrimaryButton, Splash, StatCard } from './components/ui';
+import { InfoCard, MessageScreen, PrimaryButton, Splash, StatCard, TextButton } from './components/ui';
 import type { CigaretteLog, Theme } from './types';
 
 type AppState = ReturnType<typeof useSmokeFree>;
@@ -203,7 +204,13 @@ interface HomeProps {
 function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
   const { profile, cycle } = app;
   const isDark = theme === 'dark';
+  const [editingPlan, setEditingPlan] = useState(false);
   if (!profile || !cycle) return null;
+
+  const open = cycle.phase === 'awake' ? cycle.latest : null;
+  const planContext = open
+    ? { refDayKey: open.day.dayKey, baseline: open.day.baseline, awakeMin: open.day.awakeMin, currentTarget: open.day.target }
+    : { refDayKey: cycle.preview.dateKey, baseline: cycle.preview.baseline, awakeMin: cycle.preview.awakeMin, currentTarget: cycle.preview.target };
 
   const iconButton = `p-2 rounded-xl transition-colors ${
     isDark
@@ -244,6 +251,15 @@ function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
           )}
           <button
             type="button"
+            onClick={() => setEditingPlan(true)}
+            className={iconButton}
+            aria-label="Editar plan"
+            title="Editar plan"
+          >
+            <SlidersHorizontal size={20} />
+          </button>
+          <button
+            type="button"
             onClick={onToggleTheme}
             className={iconButton}
             aria-label={isDark ? 'Usar tema claro' : 'Usar tema oscuro'}
@@ -275,7 +291,7 @@ function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
         <BatteryTip theme={theme} />
 
         {cycle.phase === 'awake' && cycle.latest ? (
-          <AwakeView app={app} theme={theme} />
+          <AwakeView app={app} theme={theme} onEditPlan={() => setEditingPlan(true)} />
         ) : (
           <SleepingView
             cycle={cycle}
@@ -283,15 +299,31 @@ function Home({ app, theme, online, onToggleTheme, onLogout }: HomeProps) {
             coach={app.coach}
             onWake={app.wakeUp}
             onSmoke={app.smoke}
+            onEditPlan={() => setEditingPlan(true)}
           />
         )}
       </main>
+
+      {editingPlan && (
+        <EditPlanModal
+          theme={theme}
+          currentMonths={profile.monthsToQuit}
+          currentPlanDay={cycle.planDay}
+          currentTarget={planContext.currentTarget}
+          baseline={planContext.baseline}
+          awakeMin={planContext.awakeMin}
+          refDayKey={planContext.refDayKey}
+          appliesNow={open !== null}
+          onSave={app.savePlan}
+          onClose={() => setEditingPlan(false)}
+        />
+      )}
     </div>
   );
 }
 
 /** Día abierto: plan, ahorro, cuenta atrás y registros. */
-function AwakeView({ app, theme }: { app: AppState; theme: Theme }) {
+function AwakeView({ app, theme, onEditPlan }: { app: AppState; theme: Theme; onEditPlan: () => void }) {
   const { profile, cycle, logs, coach } = app;
   const isDark = theme === 'dark';
   if (!profile || !cycle || !cycle.latest) return null;
@@ -327,6 +359,9 @@ function AwakeView({ app, theme }: { app: AppState; theme: Theme }) {
           <p className={`text-xs ${isDark ? 'text-emerald-600' : 'text-emerald-600/80'}`}>
             Tu punto de partida: {day.baseline} al día
           </p>
+          <div className="pt-1">
+            <TextButton theme={theme} onClick={onEditPlan}>Cambiar plazo o día del plan</TextButton>
+          </div>
         </div>
       </motion.div>
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDaysToKey, awakeMinFor, classifyCigarette, costPerCigaretteCents, dailyTargetFor, dayKeyDate,
+  PLAN_TERMS_MONTHS, addDaysToKey, awakeMinFor, classifyCigarette, costPerCigaretteCents, dailyTargetFor, dayKeyDate,
   daySavings, daysBetween, effectiveBase, estimateSleepMin, formatDayKey, inferenceThresholdMin,
   intervalMinFor, nextCigaretteAt, nightsFromDays, notificationAt, parseDayKey, parseHHMM,
-  planProgressPercent, profileSleepMin, savingsCents, scheduleError, totalPlanDays, uniqueDayKey,
+  planDayForTarget, planProgressPercent, planStartForDay, previewPlan, profileSleepMin, savingsCents, scheduleError, totalPlanDays, uniqueDayKey,
 } from './plan';
 import { formatDuration, formatInterval, formatUsd } from './format';
 
@@ -274,5 +274,79 @@ describe('formatos', () => {
     expect(formatInterval(480)).toBe('8 h');
     expect(formatDuration(3_725_000)).toBe('1:02:05');
     expect(formatDuration(65_000)).toBe('01:05');
+  });
+});
+
+describe('editar el plan: retroceder el día y cambiar el plazo', () => {
+  it('planStartForDay mueve el inicio para que el día de referencia sea el día N del plan', () => {
+    expect(planStartForDay('2026-12-10', 1)).toBe('2026-12-10');
+    expect(planStartForDay('2026-12-10', 5)).toBe('2026-12-06');
+    expect(planStartForDay('2026-12-10-2', 11)).toBe('2026-11-30');   // día repetido y cruce de mes
+  });
+
+  it('retroceder el día sube el tope y avanzar lo baja', () => {
+    const at10 = previewPlan({ baseline: 20, monthsToQuit: 1, planDay: 11, refDayKey: '2026-12-05', awakeMin: 960 });
+    expect(at10.target).toBe(14);               // día 11 de 30
+    const back = previewPlan({ baseline: 20, monthsToQuit: 1, planDay: 5, refDayKey: '2026-12-05', awakeMin: 960 });
+    expect(back.target).toBe(18);
+    expect(back.intervalMin).toBe(54);
+    expect(back.planStartDate).toBe('2026-12-01');
+    const ahead = previewPlan({ baseline: 20, monthsToQuit: 1, planDay: 25, refDayKey: '2026-12-05', awakeMin: 960 });
+    expect(ahead.target).toBe(4);
+  });
+
+  it('muestra la fecha en la que el tope llega a 0', () => {
+    const v = previewPlan({ baseline: 20, monthsToQuit: 3, planDay: 1, refDayKey: '2026-12-05', awakeMin: 960 });
+    expect(v.totalDays).toBe(90);
+    expect(v.quitDateKey).toBe('2027-03-05');
+    expect(dailyTargetFor({ cigarettesPerDay: 20, monthsToQuit: 3 }, v.planStartDate, v.quitDateKey)).toBe(0);
+  });
+
+  it('alargar el plazo con el mismo día del plan sube el tope (por eso existe "mantener mi tope")', () => {
+    const short = previewPlan({ baseline: 20, monthsToQuit: 1, planDay: 11, refDayKey: '2026-12-05', awakeMin: 960 });
+    const long = previewPlan({ baseline: 20, monthsToQuit: 3, planDay: 11, refDayKey: '2026-12-05', awakeMin: 960 });
+    expect(long.target).toBeGreaterThan(short.target);
+  });
+
+  it('planDayForTarget: el primer día del plan con ese tope o menos', () => {
+    expect(planDayForTarget(20, 1, 14)).toBe(10);   // día 10: 20 × 21 ÷ 30 = 14 exacto
+    expect(planDayForTarget(20, 3, 14)).toBe(28);
+    expect(planDayForTarget(20, 6, 14)).toBe(55);
+  });
+
+  it('mantener el tope de hoy al cambiar el plazo deja el mismo tope', () => {
+    for (const months of PLAN_TERMS_MONTHS) {
+      for (const keep of [20, 17, 14, 9, 5, 1]) {
+        const day = planDayForTarget(20, months, keep);
+        const v = previewPlan({ baseline: 20, monthsToQuit: months, planDay: day, refDayKey: '2026-12-05', awakeMin: 960 });
+        expect(v.target).toBeLessThanOrEqual(keep);
+        if (day > 1) {
+          // y un día antes el tope sería mayor: es el primer día que cumple
+          const before = previewPlan({ baseline: 20, monthsToQuit: months, planDay: day - 1, refDayKey: '2026-12-05', awakeMin: 960 });
+          expect(before.target).toBeGreaterThan(keep);
+        }
+      }
+    }
+  });
+
+  it('casos límite de planDayForTarget', () => {
+    expect(planDayForTarget(20, 1, 20)).toBe(1);      // ya es el tope inicial
+    expect(planDayForTarget(20, 1, 25)).toBe(1);
+    expect(planDayForTarget(20, 1, 0)).toBe(30);      // tope 0 → último día del plan
+  });
+
+  it('plazos disponibles', () => {
+    expect([...PLAN_TERMS_MONTHS]).toEqual([1, 2, 3, 4, 6, 9, 12]);
+  });
+});
+
+describe('formatos del plan', () => {
+  it('plazo y fecha larga', async () => {
+    const { formatDateLong, formatTerm } = await import('./format');
+    expect(formatTerm(1)).toBe('1 mes');
+    expect(formatTerm(6)).toBe('6 meses');
+    expect(formatDateLong('2027-03-05')).toMatch(/2027/);
+    expect(formatDateLong('2027-03-05-2')).toMatch(/2027/);
+    expect(formatDateLong('xx')).toBe('xx');
   });
 });

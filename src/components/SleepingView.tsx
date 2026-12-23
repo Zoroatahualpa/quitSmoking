@@ -14,11 +14,12 @@ interface Props {
   coach: CoachState | null;
   onWake: () => void;
   onSmoke: () => void;
+  onEditPlan: () => void;
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-export function SleepingView({ cycle, theme, coach, onWake, onSmoke }: Props) {
+export function SleepingView({ cycle, theme, coach, onWake, onSmoke, onEditPlan }: Props) {
   const isDark = theme === 'dark';
   const { latest, preview } = cycle;
   const card = {
@@ -123,6 +124,9 @@ export function SleepingView({ cycle, theme, coach, onWake, onSmoke }: Props) {
                 ? `Meta: ${preview.target} ${plural(preview.target, 'cigarrillo', 'cigarrillos')} · espera cada ${formatInterval(preview.intervalMin)}`
                 : 'Meta: 0 cigarrillos. Día libre de tabaco.'}
             </p>
+            <div className="pt-1">
+              <TextButton theme={theme} onClick={onEditPlan}>Cambiar plazo o día del plan</TextButton>
+            </div>
           </div>
         </div>
       </InfoCard>

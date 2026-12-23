@@ -158,6 +158,68 @@ export function planProgressPercent(planStartDate: string, dayKey: string, month
   return Math.min(100, Math.round((planDayIndex(planStartDate, dayKey) / total) * 100));
 }
 
+// ── Editar el plan: plazo y día del plan ─────────────────────
+
+/** Plazos que se pueden elegir al editar el plan, en meses. */
+export const PLAN_TERMS_MONTHS = [1, 2, 3, 4, 6, 9, 12] as const;
+
+/**
+ * Fecha de inicio del plan para que `refDayKey` (el día que se está viviendo o el próximo) sea el día `planDay`
+ * (1 = el primer día). Retroceder el día del plan = mover el inicio a una fecha más reciente.
+ */
+export function planStartForDay(refDayKey: string, planDay: number): string {
+  return addDaysToKey(dayKeyDate(refDayKey), -(Math.max(1, Math.round(planDay)) - 1));
+}
+
+/**
+ * El primer día del plan (1 = el primero) en el que el tope baja a `target` o menos. Sirve para
+ * cambiar el plazo sin que el tope de hoy suba: "mantener mi tope de hoy".
+ * Si el tope es 0 devuelve el último día del plan.
+ */
+export function planDayForTarget(base: number, monthsToQuit: number, target: number): number {
+  const total = totalPlanDays(monthsToQuit);
+  for (let elapsed = 0; elapsed < total; elapsed++) {
+    // ceil(base × (total − elapsed) ÷ total) ≤ target  ⇔  base × (total − elapsed) ≤ target × total
+    if (base * (total - elapsed) <= target * total) return elapsed + 1;
+  }
+  return total;
+}
+
+export interface PlanPreview {
+  planStartDate: string;
+  totalDays: number;
+  /** Tope del día de referencia con estos valores. */
+  target: number;
+  /** Espera entre cigarrillos de ese día. */
+  intervalMin: number;
+  /** Primer día con tope 0 (YYYY-MM-DD). */
+  quitDateKey: string;
+}
+
+/** Cómo quedaría el plan con un plazo y un día del plan, antes de guardarlo. */
+export function previewPlan(p: {
+  baseline: number;
+  monthsToQuit: number;
+  planDay: number;
+  refDayKey: string;
+  awakeMin: number;
+}): PlanPreview {
+  const planStartDate = planStartForDay(p.refDayKey, p.planDay);
+  const target = dailyTargetFor(
+    { cigarettesPerDay: p.baseline, monthsToQuit: p.monthsToQuit },
+    planStartDate,
+    dayKeyDate(p.refDayKey),
+  );
+  const totalDays = totalPlanDays(p.monthsToQuit);
+  return {
+    planStartDate,
+    totalDays,
+    target,
+    intervalMin: intervalMinFor(p.awakeMin, target),
+    quitDateKey: addDaysToKey(planStartDate, totalDays),
+  };
+}
+
 // ── Horas despierto y espera fija ────────────────────────────
 
 /**

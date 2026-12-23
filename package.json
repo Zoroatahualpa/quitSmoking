@@ -22,20 +22,20 @@
     "@capacitor/local-notifications": "^6.0.0",
     "@tailwindcss/vite": "^4.1.14",
     "capacitor-native-settings": "^6.0.6",
-    "firebase": "^10.14.1",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.400.0",
     "motion": "^11.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.0.0",
+    "@capacitor/cli": "^0.0.113",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^5.0.4",
     "tailwindcss": "^4.3.0",
     "typescript": "~5.8.3",
-    "vite": "^5.3.0",
-    "vitest": "^3.2.7"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

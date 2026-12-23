@@ -24,3 +24,15 @@ export function formatInterval(min: number): string {
 
 export const formatClock = (ms: number): string =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** 1 → "1 mes"; 6 → "6 meses". */
+export const formatTerm = (months: number): string => `${months} ${months === 1 ? 'mes' : 'meses'}`;
+
+/** "2026-12-07" → "7 de diciembre de 2026" (en el idioma del teléfono). */
+export function formatDateLong(dayKey: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dayKey);
+  if (!m) return dayKey;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString([], {
+    day: 'numeric', month: 'long', year: 'numeric',
+  });
+}

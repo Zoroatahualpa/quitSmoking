@@ -4,6 +4,7 @@ App para dejar de fumar de forma gradual, hecha con React + Vite + Tailwind y em
 como app Android con Capacitor.
 
 - **Plan gradual:** el tope diario baja en línea recta hasta 0 en el plazo que elijas (1, 3, 6 o 12 meses). Es un tope, no una cuota.
+- **Plan editable:** puedes cambiar el plazo o retroceder (o avanzar) el día del plan desde la app, con vista previa de tu nuevo tope.
 - **Temporizador:** espera fija entre cigarrillos, contada desde el último cigarrillo real, y aviso del sistema cuando termina (también con la app cerrada).
 - **Ahorro real en dólares:** lo que no gastaste frente a tu meta y frente a tu hábito de antes.
 - **Cuenta en la nube:** Firebase Auth + Firestore, con caché en el teléfono (funciona sin internet y sincroniza después).
@@ -15,11 +16,12 @@ como app Android con Capacitor.
 index.html · package.json · capacitor.config.ts · vite.config.ts · tsconfig.json
 firestore.rules · firebase.json · .env.example
 android/                      proyecto Android (Capacitor)
-docs/                         NOTAS_v1.2.md (cómo quedó la v1.2), HANDOFF_APK.md (histórico v1.1) y PROMPT_PROYECTO_QA.md
+docs/                         GUIA_DEL_CODIGO.md (cómo funciona el programa), NOTAS_v1.4/1.3/1.2.md, HANDOFF_APK.md (histórico v1.1) y PROMPT_PROYECTO_QA.md
+design/                       icono-original.jpeg: el diseño del que salen los iconos de Android
 src/
 ├── main.tsx · App.tsx · index.css · types.ts
 ├── screens/   AuthScreen.tsx · Onboarding.tsx
-├── components/ ActionArea · SleepingView · Modals (pausa, "¿Te acabas de despertar?", batería) · CoachCard · ui
+├── components/ ActionArea · SleepingView · EditPlanModal · Modals (pausa, "¿Te acabas de despertar?", batería) · CoachCard · ui
 ├── hooks/     useSmokeFree.ts (estado central) · useNow · useOnline · useTheme
 └── lib/
     ├── plan.ts            reglas del plan: meta, horas despierto, espera fija, ahorro, base
@@ -37,6 +39,8 @@ src/
 - Para el APK: **Android Studio** (incluye el SDK) y **JDK 17**.
   Esta versión de Gradle (8.2.1) no funciona con Java 21: en Android Studio ve a
   *Settings ▸ Build, Execution, Deployment ▸ Build Tools ▸ Gradle ▸ Gradle JDK* y elige JDK 17.
+
+> **¿Quieres entender el código?** Empieza por [`docs/GUIA_DEL_CODIGO.md`](docs/GUIA_DEL_CODIGO.md): lenguajes, mapa de carpetas, la lógica del plan y ejercicios.
 
 ## 1. Instalar y probar en el navegador
 
@@ -180,6 +184,7 @@ Resumen de lo esencial de la v1.2:
 - [ ] Registrar un cigarrillo con el día cerrado pregunta **¿Te acabas de despertar?** y respeta la respuesta.
 - [ ] Al llegar al tope, registrar otro abre la **pausa de 60 s** con el Coach; *Esperar* no registra; *Registrar de todos modos* guarda un "Fuera del tope".
 - [ ] Primera semana: si fumas más de lo declarado, esos cigarrillos salen como **Ajuste de hábito** (sin pausa ni regaño) y al cerrar el día se pregunta si tomas esa cifra como punto de partida.
+- [ ] *Editar plan*: retrocede el día del plan y comprueba que el tope de hoy sube y que la espera cambia al instante; luego alarga el plazo con *Mantener mi tope de hoy* y comprueba que el tope no cambia.
 - [ ] *Deshacer último* borra el registro y devuelve los contadores del día (solo con el día abierto).
 - [ ] Con más de 5 registros, la lista de hoy se desplaza dentro de su recuadro, con barra vertical visible.
 - [ ] Modo avión: registra un cigarrillo, aparece "Sin conexión"; al volver internet se sincroniza.
@@ -206,6 +211,10 @@ Para repetir pruebas desde cero crea otra cuenta (por ejemplo `tucorreo+2@gmail.
 - **Ahorro en dólares:** costo de un cigarrillo = precio de la caja ÷ cigarrillos de la caja. Cada día se calcula
   *contra la meta* (`(tope − fumados) × costo`) y *contra tu hábito* (`(base − fumados) × costo`); el total suma el segundo
   de los días cerrados. Durante el día se muestra como provisional.
+- **Editar el plan:** el botón de ajustes del encabezado (o *Cambiar plazo o día del plan*) abre la pantalla *Editar plan*.
+  Ahí eliges el **plazo** (1, 2, 3, 4, 6, 9 o 12 meses) y el **día del plan** en el que estás. Retroceder el día sube tu tope; avanzar lo baja.
+  *Mantener mi tope de hoy* calcula el día que deja el mismo tope al cambiar el plazo. Antes de guardar ves el tope de hoy, la espera y la fecha en que llegarías a 0.
+  Con un día abierto el cambio rige desde ahora (también hoy); con el día cerrado, desde el próximo *Desperté*. Los días ya vividos no se modifican.
 - **Primera semana:** durante tus primeros 7 días se contrasta lo que declaraste con lo que registras. Si fumas más, esos
   cigarrillos salen como "Ajuste de hábito" (sin pausa ni regaño) y, al cerrar el día, la app pregunta si tomas esa cifra como
   tu nuevo punto de partida. La base solo sube; las metas de días ya vividos no cambian.
@@ -248,4 +257,4 @@ Los datos de las versiones 1.0 y 1.1 (campos `savings`, `totalSavings`, `wakeUp`
 ## Pendiente para una versión final
 
 Icono y pantalla de inicio propios · firma de *release* y APK/AAB de producción · mover la llamada a Gemini a un servidor ·
-pantalla para editar el plan · recuperar contraseña · subir `targetSdkVersion` (Google Play lo exige) y actualizar Capacitor.
+editar el hábito base y el precio del paquete · recuperar contraseña · subir `targetSdkVersion` (Google Play lo exige) y actualizar Capacitor.

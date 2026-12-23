@@ -42,6 +42,7 @@ android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
 android/app/src/main/res/xml/config.xml
 
-# Carpetas locales
+# Carpetas locales de tu PC (no se suben)
 .gradle/
-android/oraclejdk-26/
+android/oracleJdk-*/
+.vscode/
